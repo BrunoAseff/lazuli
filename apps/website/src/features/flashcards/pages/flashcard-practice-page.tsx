@@ -67,7 +67,7 @@ const formatInterval = (seconds: number) => {
   const days = Math.round(hours / 24);
   if (days < 30) return `${days} d`;
   const months = Math.round(days / 30);
-  if (months < 12) return `${months} mês${months === 1 ? "" : "es"}`;
+  if (months < 12) return `${months} ${months === 1 ? "mês" : "meses"}`;
   const years = Math.round(days / 365);
   return `${years} ano${years === 1 ? "" : "s"}`;
 };
