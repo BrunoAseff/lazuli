@@ -1,4 +1,8 @@
-import type { DocumentImport, StorageUsage } from "@lazuli/shared";
+import {
+  DOCUMENT_IMPORT_MAX_PDF_PAGES,
+  type DocumentImport,
+  type StorageUsage,
+} from "@lazuli/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowClockwiseIcon, CheckIcon, ChevronDownIcon, XIcon } from "@/components/icons.tsx";
 import { useState } from "react";
@@ -23,21 +27,33 @@ const documentImportListKey = ["document-imports"] as const;
 const completedDismissedAtStorageKey = (userId: string) =>
   `lazuli-document-imports-completed-dismissed-at:${userId}`;
 
+// One short line each: the tray is narrow, and a failure reads at a glance in red.
 const failureMessages: Record<string, string> = {
-  CONVERTED_DOCUMENT_TOO_LARGE: "O conteúdo convertido excede o limite do editor.",
-  DOCUMENT_TEXT_LIMIT_REACHED:
-    "Sua conta atingiu o limite de texto em documentos. Exclua documentos que não usa mais.",
-  IMPORT_CONVERSION_TIMEOUT: "A conversão demorou mais que o permitido.",
-  INVALID_TEXT_ENCODING: "O arquivo não contém texto UTF-8 válido.",
-  INVALID_DOCX_ARCHIVE: "O arquivo DOCX está corrompido ou incompleto.",
-  PDF_PAGE_LIMIT_EXCEEDED: "O PDF possui páginas demais para esta importação.",
-  PDF_WITHOUT_TEXT: "Este PDF não possui texto selecionável. OCR ainda não é suportado.",
-  STORAGE_LIMIT_REACHED: "Seu limite de armazenamento foi atingido.",
-  PLAN_STORAGE_LIMIT_REACHED: "Seu limite de armazenamento foi atingido.",
-  UNSUPPORTED_DOCUMENT_STRUCTURE: "Parte da estrutura não pôde ser convertida com segurança.",
-  UNSAFE_DOCX_ARCHIVE: "O arquivo DOCX excede os limites seguros de descompactação.",
-  UNSUPPORTED_FILE_TYPE: "O conteúdo não corresponde a um formato suportado.",
-  UPLOAD_EXPIRED: "O envio não foi concluído a tempo.",
+  CONVERTED_DOCUMENT_TOO_LARGE: "Conteúdo grande demais para o editor.",
+  DOCUMENT_TEXT_LIMIT_REACHED: "Limite de texto da conta atingido.",
+  IMPORT_CONVERSION_TIMEOUT: "A conversão demorou demais.",
+  INVALID_TEXT_ENCODING: "O texto não está em UTF-8.",
+  INVALID_DOCX_ARCHIVE: "DOCX corrompido ou incompleto.",
+  PDF_PAGE_LIMIT_EXCEEDED: `PDF com mais de ${DOCUMENT_IMPORT_MAX_PDF_PAGES} páginas.`,
+  PDF_WITHOUT_TEXT: "PDF sem texto selecionável.",
+  STORAGE_LIMIT_REACHED: "Armazenamento do plano cheio.",
+  PLAN_STORAGE_LIMIT_REACHED: "Armazenamento do plano cheio.",
+  UNSUPPORTED_DOCUMENT_STRUCTURE: "Estrutura do arquivo não suportada.",
+  UNSAFE_DOCX_ARCHIVE: "DOCX grande demais ao descompactar.",
+  UNSUPPORTED_FILE_TYPE: "Formato de arquivo não suportado.",
+  UPLOAD_EXPIRED: "O envio não terminou a tempo.",
+};
+
+/** The header says what finished: failures are counted, never filed under "concluídas". */
+const trayTitle = (visible: DocumentImport[], active: number) => {
+  const plural = (count: number, one: string, many: string) =>
+    `${count} ${count === 1 ? one : many}`;
+  if (active) return `${plural(active, "importação", "importações")} em andamento`;
+  const failed = visible.filter((item) => item.status === "failed").length;
+  const completed = visible.length - failed;
+  if (!failed) return "Importações concluídas";
+  if (!completed) return `${plural(failed, "importação", "importações")} com falha`;
+  return `${plural(completed, "concluída", "concluídas")}, ${failed} com falha`;
 };
 
 const statusText = (item: DocumentImport) => {
@@ -50,7 +66,7 @@ const statusText = (item: DocumentImport) => {
   }
   if (item.status === "finalizing") return "Finalizando…";
   if (item.status === "failed")
-    return failureMessages[item.errorCode ?? ""] ?? "Não foi possível importar este arquivo.";
+    return failureMessages[item.errorCode ?? ""] ?? "Não foi possível importar.";
   if (item.status === "canceled") return "Importação cancelada";
   return item.warnings.length ? "Concluído com avisos" : "Concluído";
 };
@@ -95,12 +111,13 @@ const RetryImportButton = ({
       aria-busy={pending}
       disabled={pending}
       onClick={() => void retry()}
-      size="sm"
+      className="mt-2"
+      size="xs"
       variant="outline"
     >
       {pending ? (
         // The icon's size, so the button does not widen while it waits.
-        <Spinner aria-hidden="true" className="size-3.5" role="presentation" />
+        <Spinner aria-hidden="true" className="size-3" role="presentation" />
       ) : (
         <ArrowClockwiseIcon />
       )}
@@ -140,11 +157,7 @@ export const DocumentImportTray = ({
   return (
     <section className="fixed right-4 bottom-4 z-50 w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-[var(--radius-overlay)] border bg-popover shadow-[var(--shadow-float)]">
       <header className="flex h-12 items-center gap-2 border-b px-4">
-        <p className="min-w-0 flex-1 font-medium">
-          {active
-            ? `${active} ${active === 1 ? "importação" : "importações"} em andamento`
-            : "Importações concluídas"}
-        </p>
+        <p className="min-w-0 flex-1 font-medium">{trayTitle(visible, active)}</p>
         <Button
           aria-label={open ? "Recolher" : "Expandir"}
           onClick={() => setOpen(!open)}
@@ -219,14 +232,28 @@ export const DocumentImportTray = ({
                         </p>
                       )}
                     </OverflowTooltip>
-                    <p className="text-xs text-muted-foreground">{statusText(item)}</p>
-                    {item.status === "failed" &&
-                      !item.canRetry && (
-                        // The button is gone: retries used up, or the kept file expired.
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          Para tentar de novo, envie o arquivo outra vez.
-                        </p>
+                    <p
+                      className={cn(
+                        "text-xs",
+                        item.status === "failed" ? "text-destructive" : "text-muted-foreground",
                       )}
+                    >
+                      {statusText(item)}
+                    </p>
+                    {item.status === "failed" &&
+                      (item.canRetry ? (
+                        <RetryImportButton
+                          importId={item.id}
+                          onRetried={() =>
+                            client.invalidateQueries({ queryKey: documentImportListKey })
+                          }
+                        />
+                      ) : (
+                        // Retries used up, or the kept file expired: only a new upload helps.
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Envie o arquivo outra vez para tentar de novo.
+                        </p>
+                      ))}
                     {item.warnings.length > 0 && (
                       <p className="mt-1 line-clamp-2 text-xs text-warning">
                         {item.warnings[0]}
@@ -246,13 +273,15 @@ export const DocumentImportTray = ({
                     >
                       <CheckIcon aria-hidden="true" className="size-3" strokeWidth={2.4} />
                     </span>
-                  ) : item.status === "failed" && item.canRetry ? (
-                    <RetryImportButton
-                      importId={item.id}
-                      onRetried={() =>
-                        client.invalidateQueries({ queryKey: documentImportListKey })
-                      }
-                    />
+                  ) : item.status === "failed" ? (
+                    // The same seal as "done", in the danger color: the row failed.
+                    <span
+                      aria-label="Falhou"
+                      className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-destructive text-destructive-foreground"
+                      role="img"
+                    >
+                      <XIcon aria-hidden="true" className="size-3" strokeWidth={2.4} />
+                    </span>
                   ) : !["failed", "canceled"].includes(item.status) ? (
                     <Button
                       aria-label={`Cancelar ${item.originalName}`}
