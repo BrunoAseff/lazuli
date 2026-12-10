@@ -31,7 +31,6 @@ const testEnv: ServerEnv = {
   S3_SECRET_ACCESS_KEY: "lazuli-local-secret",
   SERVER_HOST: "127.0.0.1",
   SERVER_PORT: 3001,
-  TRUST_PROXY: false,
   WEBSITE_URL: "http://localhost:3000",
 };
 

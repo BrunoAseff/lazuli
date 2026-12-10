@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { fromNodeHeaders } from "better-auth/node";
 import { authCapabilitiesSchema } from "@lazuli/shared";
 
+import { clientIp } from "../auth/client-ip.ts";
 import type { ServerEnv } from "../config.ts";
 
 type AuthHandler = {
@@ -23,7 +24,7 @@ export const createAuthRoutes = (auth: AuthHandler, env: ServerEnv): FastifyPlug
         try {
           const url = new URL(request.url, env.BETTER_AUTH_URL);
           const headers = fromNodeHeaders(request.headers);
-          headers.set("x-lazuli-client-ip", request.ip);
+          headers.set("x-lazuli-client-ip", clientIp(request, env.CLIENT_IP_HEADER));
           const response = await auth.handler(
             new Request(url, {
               method: request.method,

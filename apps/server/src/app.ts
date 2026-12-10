@@ -55,7 +55,6 @@ export const buildApp = (env: ServerEnv) => {
     // Requests are logged by route pattern (see logRequest), never by URL.
     logController: new LogController({ disableRequestLogging: true }),
     loggerInstance: createLogger(env),
-    trustProxy: env.TRUST_PROXY,
   });
   app.addHook("onResponse", logRequest);
   const database = createDatabase(env.DATABASE_URL);

@@ -15,7 +15,8 @@ describe("server environment", () => {
   it("keeps safe local defaults for proxy and S3 behavior", () => {
     const environment = parseServerEnv(validEnvironment);
 
-    expect(environment.TRUST_PROXY).toBe(false);
+    expect(environment.CLIENT_IP_HEADER).toBeUndefined();
+    expect(environment.LOG_PRETTY).toBe(true);
     expect(environment.S3_FORCE_PATH_STYLE).toBe(true);
     expect(environment.S3_CREATE_BUCKET_IF_MISSING).toBe(true);
     expect(environment.COMMERCIAL_LIMITS_ENFORCED).toBe(false);
@@ -34,10 +35,10 @@ describe("server environment", () => {
       ...validEnvironment,
       S3_CREATE_BUCKET_IF_MISSING: "false",
       S3_FORCE_PATH_STYLE: "false",
-      TRUST_PROXY: "1",
+      CLIENT_IP_HEADER: "x-real-ip",
     });
 
-    expect(environment.TRUST_PROXY).toBe(1);
+    expect(environment.CLIENT_IP_HEADER).toBe("x-real-ip");
     expect(environment.S3_FORCE_PATH_STYLE).toBe(false);
     expect(environment.S3_CREATE_BUCKET_IF_MISSING).toBe(false);
   });
@@ -52,9 +53,37 @@ describe("server environment", () => {
     expect(getServerPort(environment)).toBe(8080);
   });
 
-  it("rejects unrestricted or malformed proxy values", () => {
-    expect(() => parseServerEnv({ ...validEnvironment, TRUST_PROXY: "true" })).toThrow(
-      "TRUST_PROXY",
+  it("rejects a malformed client IP header name", () => {
+    expect(() => parseServerEnv({ ...validEnvironment, CLIENT_IP_HEADER: "X Real IP" })).toThrow(
+      "CLIENT_IP_HEADER",
+    );
+  });
+
+  it("refuses unsafe settings in production and turns pretty logs off there", () => {
+    const production = {
+      ...validEnvironment,
+      BETTER_AUTH_URL: "https://api.lazuli.example",
+      CLIENT_IP_HEADER: "x-real-ip",
+      NODE_ENV: "production",
+      S3_ACCESS_KEY_ID: "prod-key",
+      S3_SECRET_ACCESS_KEY: "prod-secret",
+      WEBSITE_URL: "https://lazuli.example",
+    };
+    expect(parseServerEnv(production).LOG_PRETTY).toBe(false);
+    expect(() => parseServerEnv({ ...production, BETTER_AUTH_URL: "http://api.x" })).toThrow(
+      "BETTER_AUTH_URL",
+    );
+    expect(() =>
+      parseServerEnv({
+        ...production,
+        BETTER_AUTH_SECRET: "replace-with-at-least-32-random-characters",
+      }),
+    ).toThrow("BETTER_AUTH_SECRET");
+    expect(() =>
+      parseServerEnv({ ...production, S3_SECRET_ACCESS_KEY: "lazuli-local-secret" }),
+    ).toThrow("S3");
+    expect(() => parseServerEnv({ ...production, CLIENT_IP_HEADER: "" })).toThrow(
+      "CLIENT_IP_HEADER",
     );
   });
 
