@@ -56,7 +56,8 @@ const safeHrefSchema = z
   .refine(
     (value) =>
       !hasControlCharacter(value) &&
-      (/^(?:https?:\/\/|mailto:)/i.test(value) || /^(?:\/|#)/.test(value)),
+      // A path inside the app or an anchor; "//host" and "/\\host" are external links in disguise.
+      (/^(?:https?:\/\/|mailto:)/i.test(value) || /^(?:\/(?![/\\])|#)/.test(value)),
     "O link usa um protocolo não permitido.",
   );
 const linkContentSchema = z.object({
