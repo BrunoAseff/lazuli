@@ -1,6 +1,6 @@
 import type { DocumentImport, StorageUsage } from "@lazuli/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckIcon, ChevronDownIcon, XIcon } from "@/components/icons.tsx";
+import { ArrowClockwiseIcon, CheckIcon, ChevronDownIcon, XIcon } from "@/components/icons.tsx";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { DocumentDomainIcon } from "@/components/domain-icons.ts";
 import { OverflowTooltip } from "@/components/overflow-tooltip.tsx";
 import { Progress } from "@/components/ui/progress.tsx";
+import { Spinner } from "@/components/ui/spinner.tsx";
 import { getApiErrorMessage } from "@/lib/api-client.ts";
 import { cn } from "@/lib/utils.ts";
 import {
@@ -60,6 +61,52 @@ const retryErrorMessages = {
   IMPORT_RETRIES_EXHAUSTED:
     "Esta importação já foi repetida várias vezes. Envie o arquivo de novo.",
   TOO_MANY_IMPORTS: "Aguarde uma importação em andamento terminar.",
+};
+
+/**
+ * "Tentar de novo" holds still while the request runs: the icon turns into the spinner and the
+ * button stops taking clicks, so a double click cannot send a second retry that the first one
+ * has already made pointless (and report it as a failure).
+ */
+const RetryImportButton = ({
+  importId,
+  onRetried,
+}: {
+  importId: string;
+  onRetried: () => Promise<unknown>;
+}) => {
+  const [pending, setPending] = useState(false);
+  const retry = async () => {
+    if (pending) return;
+    setPending(true);
+    try {
+      await retryDocumentImport(importId);
+      await onRetried();
+    } catch (error) {
+      toast.error(
+        getApiErrorMessage(error, "Não foi possível repetir esta importação.", retryErrorMessages),
+      );
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <Button
+      aria-busy={pending}
+      disabled={pending}
+      onClick={() => void retry()}
+      size="sm"
+      variant="outline"
+    >
+      {pending ? (
+        // The icon's size, so the button does not widen while it waits.
+        <Spinner aria-hidden="true" className="size-3.5" role="presentation" />
+      ) : (
+        <ArrowClockwiseIcon />
+      )}
+      Tentar de novo
+    </Button>
+  );
 };
 
 export const DocumentImportTray = ({
@@ -173,6 +220,13 @@ export const DocumentImportTray = ({
                       )}
                     </OverflowTooltip>
                     <p className="text-xs text-muted-foreground">{statusText(item)}</p>
+                    {item.status === "failed" &&
+                      !item.canRetry && (
+                        // The button is gone: retries used up, or the kept file expired.
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Para tentar de novo, envie o arquivo outra vez.
+                        </p>
+                      )}
                     {item.warnings.length > 0 && (
                       <p className="mt-1 line-clamp-2 text-xs text-warning">
                         {item.warnings[0]}
@@ -193,25 +247,12 @@ export const DocumentImportTray = ({
                       <CheckIcon aria-hidden="true" className="size-3" strokeWidth={2.4} />
                     </span>
                   ) : item.status === "failed" && item.canRetry ? (
-                    <Button
-                      onClick={() =>
-                        void retryDocumentImport(item.id)
-                          .then(() => client.invalidateQueries({ queryKey: documentImportListKey }))
-                          .catch((error: unknown) =>
-                            toast.error(
-                              getApiErrorMessage(
-                                error,
-                                "Não foi possível repetir esta importação.",
-                                retryErrorMessages,
-                              ),
-                            ),
-                          )
+                    <RetryImportButton
+                      importId={item.id}
+                      onRetried={() =>
+                        client.invalidateQueries({ queryKey: documentImportListKey })
                       }
-                      size="sm"
-                      variant="outline"
-                    >
-                      Tentar de novo
-                    </Button>
+                    />
                   ) : !["failed", "canceled"].includes(item.status) ? (
                     <Button
                       aria-label={`Cancelar ${item.originalName}`}
