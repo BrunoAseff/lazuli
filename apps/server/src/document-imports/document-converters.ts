@@ -371,7 +371,8 @@ export const plainTextToBlocks = (text: string): DocumentBlock[] => {
       };
       while (listStack.length && listStack.at(-1)!.indent >= indent) listStack.pop();
       const parent = listStack.at(-1)?.block;
-      if (parent && listStack.length < 3) parent.children!.push(item);
+      // Always under its real parent: flattenDeepNesting caps the depth for every format.
+      if (parent) parent.children!.push(item);
       else blocks.push(item);
       listStack.push({ block: item, indent });
       last = item;

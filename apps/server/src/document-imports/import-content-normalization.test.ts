@@ -48,6 +48,10 @@ describe("imported content normalization", () => {
       link("https://www.exemplo.com.br", "www.exemplo.com.br"),
       text(", ok"),
     ]);
+    expect(normalizeInlineContent([text("ver https://pt.wikipedia.org/wiki/Foo_(bar)_")])).toEqual([
+      text("ver "),
+      link("https://pt.wikipedia.org/wiki/Foo_(bar)_", "https://pt.wikipedia.org/wiki/Foo_(bar)_"),
+    ]);
     // Inside code, an address is part of the code.
     expect(normalizeInlineContent([text("curl https://api.x.com", { code: true })])).toEqual([
       text("curl https://api.x.com", { code: true }),

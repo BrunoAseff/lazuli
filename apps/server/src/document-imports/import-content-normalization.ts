@@ -49,16 +49,22 @@ const sameStyles = (left: Styles, right: Styles) => JSON.stringify(left) === JSO
 
 /** Trailing punctuation belongs to the sentence, not to the address: "(veja https://a.b/c)." */
 const trimUrl = (url: string) => {
+  let open = 0;
+  let close = 0;
+  for (const character of url) {
+    if (character === "(") open += 1;
+    else if (character === ")") close += 1;
+  }
   let end = url.length;
   while (end > 0) {
     const last = url[end - 1]!;
-    if (".,;:!?'\"*_".includes(last)) end -= 1;
-    else if (
-      last === ")" &&
-      (url.slice(0, end).match(/\(/g)?.length ?? 0) < (url.slice(0, end).match(/\)/g)?.length ?? 0)
-    )
+    // "_" stays: it ends real addresses ("/wiki/Foo_"), unlike prose punctuation.
+    if (".,;:!?'\"*".includes(last)) end -= 1;
+    // An unbalanced ")" closes the sentence's parenthesis; a balanced one is the URL's own.
+    else if (last === ")" && open < close) {
       end -= 1;
-    else break;
+      close -= 1;
+    } else break;
   }
   return url.slice(0, end);
 };

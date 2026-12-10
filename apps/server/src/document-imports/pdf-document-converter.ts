@@ -215,8 +215,15 @@ export const orderColumns = (lines: PdfLine[]) => {
     );
     if (partner) gutters.push(partner.x);
   }
-  if (gutters.length < 2) return lines;
+  if (!gutters.length) return lines;
   const gutter = median(gutters);
+  // One aligned row is enough when wide lines keep to both sides of the gutter elsewhere too (a
+  // sustained column); a lone pair of form fields is not.
+  if (gutters.length < 2) {
+    const leftSide = lines.filter((line) => wide(line) && lineEnd(line) <= gutter - 1).length;
+    const rightSide = lines.filter((line) => wide(line) && line.x >= gutter - 1).length;
+    if (leftSide < 3 || rightSide < 3) return lines;
+  }
   const ordered: PdfLine[] = [];
   let band: PdfLine[] = [];
   const flush = () => {
@@ -243,25 +250,19 @@ export const orderColumns = (lines: PdfLine[]) => {
  * baseline, next to it, joins that line as a raised or lowered run.
  */
 const attachScripts = (lines: PdfLine[]) => {
-  const hosts = lines.filter(
-    (line) =>
-      !(
-        line.runs
-          .map((run) => run.text)
-          .join("")
-          .trim().length <= 6
-      ),
-  );
-  const result: PdfLine[] = [];
-  for (const line of lines) {
-    const short =
-      line.runs
-        .map((run) => run.text)
-        .join("")
-        .trim().length <= 6;
+  const absorbed = new Set<PdfLine>();
+  // Smallest first: a script joins its base before the base (a lone "x") could join anything.
+  for (const line of [...lines].sort((left, right) => left.height - right.height)) {
+    const text = line.runs
+      .map((run) => run.text)
+      .join("")
+      .trim();
+    // A script is a mark ("2", "n+1", "(a)"), not a word: "Pista" under an emoji is a caption.
+    const short = text.length <= 3 || (text.length <= 6 && toScript(text, "sup") !== null);
     const host = short
-      ? hosts.find((candidate) => {
-          if (candidate === line || line.height >= candidate.height * 0.85) return false;
+      ? lines.find((candidate) => {
+          if (candidate === line || absorbed.has(candidate)) return false;
+          if (line.height >= candidate.height * 0.85) return false;
           const rise = line.y - candidate.y;
           const nearby =
             line.x >= candidate.x - candidate.height &&
@@ -273,14 +274,12 @@ const attachScripts = (lines: PdfLine[]) => {
           );
         })
       : undefined;
-    if (!host) {
-      result.push(line);
-      continue;
-    }
+    if (!host) continue;
+    absorbed.add(line);
     for (const run of line.runs)
       host.runs.push({ ...run, script: line.y > host.y ? "sup" : "sub", y: host.y });
   }
-  return result;
+  return lines.filter((line) => !absorbed.has(line));
 };
 
 const groupTextLines = (items: unknown[]): PdfLine[] => {
@@ -606,7 +605,7 @@ const appendLine = (block: DocumentBlock, line: PdfLine, normalFont: string) => 
 const BULLET = /^(?:[●•▪◦○■□➢►▸‣⁃∙❖✓✔]\s*|[-–*]\s+)/u;
 const NUMBERED = /^\d{1,3}[.)]\s+/;
 /** "a) ...", "b. ...", "iv) ...": always a new line of its own, never the continuation of another. */
-const LETTERED = /^(?:[a-z]|[ivx]{1,4})[.)]\s+/;
+const LETTERED = /^(?:[a-z]|[ivxlc]{1,6})[.)]\s+/i;
 const SENTENCE_END = /[.!?:;)"”»]$/;
 
 const blockText = (block: DocumentBlock) =>
@@ -647,7 +646,10 @@ const keepEmphasisColors = (block: DocumentBlock) => {
   for (const item of block.content)
     if (item.type === "link") for (const text of item.content) delete text.styles.textColor;
   const texts = block.content.flatMap((item) => (item.type === "text" ? [item] : item.content));
-  const plain = texts.some((item) => item.text.trim() && !item.styles.textColor);
+  // Only the block's own text counts as uncolored: a link has had its color removed above.
+  const plain = block.content.some(
+    (item) => item.type === "text" && item.text.trim() && !item.styles.textColor,
+  );
   if (block.type !== "heading" && plain) return;
   for (const item of texts) delete item.styles.textColor;
 };
@@ -656,8 +658,11 @@ export const convertPdfTextLines = (
   items: unknown[],
   { dropLine }: { dropLine?: (text: string, y: number) => boolean } = {},
 ): PdfElement[] => {
+  // A tagged heading is content even in a page's top band ("Capítulo 2" on each chapter's page).
   const lines = groupTextLines(items).filter(
-    (line) => lineText(line) && !dropLine?.(lineText(line), line.y),
+    (line) =>
+      lineText(line) &&
+      (line.runs.some((run) => run.role?.heading) || !dropLine?.(lineText(line), line.y)),
   );
   if (!lines.length) return [];
   const bodyHeight = median(lines.map((line) => line.height).filter((height) => height > 0));
@@ -715,8 +720,12 @@ export const convertPdfTextLines = (
     const rawGap = previousLine ? previousLine.y - line.y : Number.POSITIVE_INFINITY;
     const gap = rawGap > 0 ? rawGap : Number.POSITIVE_INFINITY;
     const sameBlock = role?.block !== undefined && role.block === previousRole?.block;
+    // A tagged heading or list item stays one, even when set in a monospace font.
     const isCode =
-      role?.code || line.runs.filter((run) => run.text.trim()).every((run) => run.fontStyle?.mono);
+      role?.code ||
+      (!role?.heading &&
+        !role?.listItem &&
+        line.runs.filter((run) => run.text.trim()).every((run) => run.fontStyle?.mono));
 
     if (isCode) {
       const open = current && code.has(current) && gap <= line.height * 2.4;
@@ -746,7 +755,10 @@ export const convertPdfTextLines = (
             id: crypto.randomUUID(),
             type: /\d/.test(label) ? "numberedListItem" : "bulletListItem",
             props: {},
-            content: stripListMarker(lineContent(line, normalFont), BULLET),
+            // "a.", "iv)" have no place in the editor's numbering: the item keeps them as text.
+            content: LETTERED.test(`${label} `)
+              ? [{ type: "text", text: `${label} `, styles: {} }, ...lineContent(line, normalFont)]
+              : stripListMarker(lineContent(line, normalFont), BULLET),
             children: [],
           },
           line,
@@ -1106,8 +1118,17 @@ const applyFontStyles = (items: unknown[], fontName: (name: string) => string | 
 
 const EDGE_ZONE = 0.08;
 const PAGE_NUMBER = /^(?:p[áa]g(?:ina)?\.?\s*|page\s*)?#(?:\s*(?:\/|de|of)\s*#)?$/i;
-const edgeSignature = (text: string) =>
-  text.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").trim();
+/** Numbers that change from page to page in a running line: page counts, dates, times. */
+const VARYING_NUMBERS =
+  /\b(?:p[áa]g(?:ina)?|page|p\.)\s*\d+|\d+\s*(?:\/|de|of)\s*\d+|\d{1,2}[:/.]\d{1,2}(?:[:/.]\d{2,4})?/i;
+/**
+ * The line as it repeats across pages. Numbers are ignored only where they are page numbers or
+ * dates; elsewhere they are what tells lines apart ("Capítulo 1" and "Capítulo 2").
+ */
+const edgeSignature = (text: string) => {
+  const lower = text.toLowerCase().replace(/\s+/g, " ").trim();
+  return /^\d+$/.test(lower) || VARYING_NUMBERS.test(lower) ? lower.replace(/\d+/g, "#") : lower;
+};
 
 /**
  * Running headers and footers (a title, the date and URL a browser prints, "pág. 2/3") repeat on
@@ -1161,23 +1182,50 @@ const linkAreas = (annotations: unknown[]): PdfLinkArea[] =>
     ];
   });
 
-/** A text item is linked when its middle sits inside a link's clickable area. */
+/**
+ * Text under a link's clickable area becomes that link. An item the area covers only in part
+ * ("Repositório: https://…" drawn as one piece) is split where the area starts and ends, using the
+ * item's width shared evenly among its characters.
+ */
 export const applyPdfLinks = (items: unknown[], links: PdfLinkArea[]) => {
   if (!links.length) return items;
-  return items.map((item) => {
+  return items.flatMap((item) => {
     if (!item || typeof item !== "object" || !("str" in item) || !("transform" in item))
-      return item;
-    const { height, transform, width } = item as {
+      return [item];
+    const { height, str, transform, width } = item as {
       height?: number;
+      str: string;
       transform: number[];
       width?: number;
     };
-    const x = (transform[4] ?? 0) + (width ?? 0) / 2;
-    const y = (transform[5] ?? 0) + Math.abs(height ?? 0) / 2;
+    const left = transform[4] ?? 0;
+    const itemWidth = width ?? 0;
+    const middle = (transform[5] ?? 0) + Math.abs(height ?? 0) / 2;
     const link = links.find(
-      ({ rect }) => x >= rect[0] && x <= rect[2] && y >= rect[1] && y <= rect[3],
+      ({ rect }) =>
+        middle >= rect[1] && middle <= rect[3] && rect[0] < left + itemWidth && rect[2] > left,
     );
-    return link ? { ...item, href: link.href } : item;
+    if (!link) return [item];
+    const characters = Array.from(str);
+    const step = characters.length ? itemWidth / characters.length : 0;
+    const start = step ? Math.max(0, Math.round((link.rect[0] - left) / step)) : 0;
+    const end = step
+      ? Math.min(characters.length, Math.round((link.rect[2] - left) / step))
+      : characters.length;
+    if (end <= start) return [item];
+    if (start === 0 && end === characters.length) return [{ ...item, href: link.href }];
+    const piece = (from: number, to: number, href?: string) => ({
+      ...item,
+      str: characters.slice(from, to).join(""),
+      width: (to - from) * step,
+      transform: [...transform.slice(0, 4), left + from * step, ...transform.slice(5)],
+      ...(href ? { href } : {}),
+    });
+    return [
+      ...(start > 0 ? [piece(0, start)] : []),
+      piece(start, end, link.href),
+      ...(end < characters.length ? [piece(end, characters.length)] : []),
+    ];
   });
 };
 
@@ -1194,8 +1242,9 @@ export const convertPdfDocument = async (
     useSystemFonts: false,
   });
   // A password-protected or damaged file fails the same way every time: not worth a retry.
-  const pdf = await loadingTask.promise.catch((error: unknown) => {
-    void loadingTask.destroy();
+  const pdf = await loadingTask.promise.catch(async (error: unknown) => {
+    // Teardown first; its own failure must not replace the reason the file was refused.
+    await loadingTask.destroy().catch(() => undefined);
     const name = error instanceof Error ? error.name : "";
     throw new ImportConversionError(
       name === "PasswordException" ? "PDF_ENCRYPTED" : "INVALID_PDF",
@@ -1214,28 +1263,45 @@ export const convertPdfDocument = async (
   let observedImages = 0;
   const importedImages = new Map<string, string | null>();
   const assetByDigest = new Map<string, string>();
-  /** Pages each image appears on: a logo or slide background repeats on most of them. */
-  const imagePages = new Map<string, Set<number>>();
+  /** Where each image appears: a logo or slide background repeats in one place on most pages. */
+  const imagePlacements = new Map<string, Array<{ page: number; y: number }>>();
+  /** Each page's blocks, joined into one document once decoration is known. */
+  const pages: DocumentBlock[][] = [];
+  let lastPageKept = -1;
   try {
     // First pass, text only: which header and footer lines repeat across pages.
-    const pageTexts: Array<{ bottom: number; height: number; items: unknown[] }> = [];
+    const pageTexts: Array<{
+      bottom: number;
+      height: number;
+      items: unknown[];
+      structure: PdfStructureNode | null;
+    }> = [];
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent({ includeMarkedContent: true });
+      const structure = (await page.getStructTree()) as PdfStructureNode | null;
       const [, bottom = 0, , top = 0] = page.view;
-      pageTexts.push({ bottom, height: top - bottom, items: content.items });
+      // Roles now, so the lines counted here are cut exactly like the lines removed later.
+      pageTexts.push({
+        bottom,
+        height: top - bottom,
+        items: applyStructureRoles(content.items, structure),
+        structure,
+      });
       page.cleanup();
     }
     const isRepeatedEdge = findRepeatedEdges(
       pageTexts.map(({ bottom, height, items }) => ({
         height,
-        lines: groupTextLines(items).map((line) => ({ text: lineText(line), y: line.y - bottom })),
+        lines: groupTextLines(items)
+          .filter((line) => !line.runs.some((run) => run.role?.heading))
+          .map((line) => ({ text: lineText(line), y: line.y - bottom })),
       })),
     );
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
       const page = await pdf.getPage(pageNumber);
       const pageText = pageTexts[pageNumber - 1]!;
-      const structure = (await page.getStructTree()) as PdfStructureNode | null;
+      const structure = pageText.structure;
       const visuals = await extractPageVisuals(
         page as never,
         Math.max(0, PDF_MAX_EXTRACTED_IMAGES - observedImages),
@@ -1246,16 +1312,13 @@ export const convertPdfDocument = async (
         get: (name: string) => { name?: string } | undefined;
         has: (name: string) => boolean;
       };
-      const styledItems = applyFontStyles(
-        applyStructureRoles(pageText.items, structure),
-        (name) => {
-          try {
-            return fonts.has(name) ? fonts.get(name)?.name : undefined;
-          } catch {
-            return undefined;
-          }
-        },
-      );
+      const styledItems = applyFontStyles(pageText.items, (name) => {
+        try {
+          return fonts.has(name) ? fonts.get(name)?.name : undefined;
+        } catch {
+          return undefined;
+        }
+      });
       const coloredItems = applyPdfLinks(
         applyTextColors(styledItems, visuals.operatorText, visuals.textColors),
         linkAreas(await page.getAnnotations().catch(() => [])),
@@ -1276,19 +1339,21 @@ export const convertPdfDocument = async (
             continue;
           }
           const encoded = image ? await encodePdfImage(image).catch(() => null) : null;
-          if (
-            !encoded ||
-            encoded.bytes.byteLength > IMAGE_MAX_BYTES ||
-            assetBytes + encoded.bytes.byteLength > DOCUMENT_IMPORT_BINARY_MAX_BYTES
-          ) {
+          if (!encoded || encoded.bytes.byteLength > IMAGE_MAX_BYTES) {
             importedImages.set(imageKey, null);
             skippedImages += 1;
             continue;
           }
-          // The same picture under another name (each slide re-embeds the template) is one asset.
+          // The same picture under another name (each slide re-embeds the template) is one asset,
+          // and reusing it costs nothing from the import's byte budget.
           const digest = createHash("sha256").update(encoded.bytes).digest("hex");
           id = assetByDigest.get(digest);
           if (!id) {
+            if (assetBytes + encoded.bytes.byteLength > DOCUMENT_IMPORT_BINARY_MAX_BYTES) {
+              importedImages.set(imageKey, null);
+              skippedImages += 1;
+              continue;
+            }
             id = crypto.randomUUID();
             assetByDigest.set(digest, id);
             assetBytes += encoded.bytes.byteLength;
@@ -1297,9 +1362,9 @@ export const convertPdfDocument = async (
           importedImages.set(imageKey, id);
         }
         if (!id) continue;
-        const pages = imagePages.get(id) ?? new Set<number>();
-        pages.add(pageNumber);
-        imagePages.set(id, pages);
+        const placements = imagePlacements.get(id) ?? [];
+        placements.push({ page: pageNumber, y });
+        imagePlacements.set(id, placements);
         elements.push({
           y,
           block: {
@@ -1310,53 +1375,60 @@ export const convertPdfDocument = async (
           },
         });
       }
-      const pageBlocks = placeByPosition(textElements, elements).map(({ block }) => block);
-      const previous = blocks.at(-1);
-      const first = pageBlocks[0];
-      // A paragraph cut by the page break ("...a memória" / "física é...") continues as one.
-      if (
-        previous?.type === "paragraph" &&
-        first?.type === "paragraph" &&
-        Array.isArray(previous.content) &&
-        Array.isArray(first.content) &&
-        !SENTENCE_END.test(blockText(previous).trim()) &&
-        /^\p{Ll}/u.test(blockText(first).trim())
-      ) {
-        previous.content.push({ type: "text", text: " ", styles: {} }, ...first.content);
-        pageBlocks.shift();
-      } else if (blocks.length && pageBlocks.length)
-        blocks.push({ id: crypto.randomUUID(), type: "divider", props: {}, children: [] });
-      blocks.push(...pageBlocks);
+      pages.push(placeByPosition(textElements, elements).map(({ block }) => block));
       await onProgress(pageNumber, pdf.numPages);
       page.cleanup();
     }
   } finally {
     await loadingTask.destroy();
   }
-  // Template images (a logo, a slide background) on most pages are decoration, not content.
+  // Template images (a logo, a slide background) sit in the same place on most pages: decoration.
+  // The same picture in different places (a diagram shown again) is content.
   const decorative = new Set(
-    [...imagePages]
-      .filter(([, pages]) => pages.size >= 3 && pages.size >= pdf.numPages * 0.4)
+    [...imagePlacements]
+      .filter(([, placements]) => {
+        const onPages = new Set(placements.map(({ page }) => page)).size;
+        const heights = placements.map(({ y }) => y);
+        return (
+          onPages >= 3 &&
+          onPages >= pdf.numPages * 0.4 &&
+          Math.max(...heights) - Math.min(...heights) <= 5
+        );
+      })
       .map(([id]) => id),
   );
-  if (decorative.size) {
-    const kept = blocks.filter(
-      (block) =>
-        block.type !== "image" ||
-        !decorative.has(
-          /\/api\/assets\/([^/]+)\/content/.exec(String(block.props?.url))?.[1] ?? "",
-        ),
-    );
-    blocks.splice(0, blocks.length, ...kept);
-    assets.splice(0, assets.length, ...assets.filter((asset) => !decorative.has(asset.id)));
+  const assetOf = (block: DocumentBlock) =>
+    /\/api\/assets\/([^/]+)\/content/.exec(String(block.props?.url))?.[1] ?? "";
+  for (const [index, page] of pages.entries()) {
+    const kept = page.filter((block) => block.type !== "image" || !decorative.has(assetOf(block)));
+    // A page with nothing left (blank, or only decoration) separates nothing and joins nothing.
+    if (!kept.length) continue;
+    const previous = blocks.at(-1);
+    const first = kept[0]!;
+    // A paragraph cut by the page break ("...a memória" / "física é...") continues as one.
+    if (
+      // Only across one page break: a blank page in between ends the paragraph.
+      index > 0 &&
+      lastPageKept === index - 1 &&
+      previous?.type === "paragraph" &&
+      first.type === "paragraph" &&
+      // An address at the break is a line of its own, not a sentence that goes on.
+      Array.isArray(previous.content) &&
+      previous.content.at(-1)?.type !== "link" &&
+      Array.isArray(previous.content) &&
+      Array.isArray(first.content) &&
+      !SENTENCE_END.test(blockText(previous).trim()) &&
+      /^\p{Ll}/u.test(blockText(first).trim())
+    ) {
+      previous.content.push({ type: "text", text: " ", styles: {} }, ...first.content);
+      kept.shift();
+    } else if (blocks.length)
+      blocks.push({ id: crypto.randomUUID(), type: "divider", props: {}, children: [] });
+    blocks.push(...kept);
+    lastPageKept = index;
   }
-  // Dividers only separate pages that kept content: none at the start, end, or twice in a row.
-  const tidy = blocks.filter(
-    (block, index) =>
-      block.type !== "divider" ||
-      (index > 0 && index < blocks.length - 1 && blocks[index - 1]?.type !== "divider"),
-  );
-  blocks.splice(0, blocks.length, ...tidy);
+  const referenced = new Set(blocks.filter((block) => block.type === "image").map(assetOf));
+  assets.splice(0, assets.length, ...assets.filter((asset) => referenced.has(asset.id)));
   if (skippedImages)
     warnings.push(
       `${skippedImages} imagem${skippedImages > 1 ? "s" : ""} do PDF não puderam ser importadas.`,

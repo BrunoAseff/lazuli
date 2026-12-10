@@ -62,7 +62,11 @@ const linearizeMath = (node: XmlNode): string => {
     const part = child(node, name);
     return part ? linearizeMath(part) : "";
   };
-  const group = (text: string) => (text.length > 1 ? `(${text})` : text);
+  const group = (text: string) => (text.length > 1 && !/^\(.*\)$/.test(text) ? `(${text})` : text);
+  const base = () => {
+    const text = inner("m:e");
+    return /^[\p{L}\p{N}]$/u.test(text) || /^\(.*\)$/.test(text) ? text : group(text);
+  };
   const raised = (text: string, kind: "sup" | "sub") =>
     toScript(text, kind) ?? `${kind === "sup" ? "^" : "_"}${group(text)}`;
   switch (node.name) {
@@ -71,11 +75,12 @@ const linearizeMath = (node: XmlNode): string => {
     case "m:t":
       return node.children.map((item) => item.text ?? "").join("");
     case "m:sSup":
-      return inner("m:e") + raised(inner("m:sup"), "sup");
+      // A compound base is raised as a whole: ((a+b)/2)², not (a+b)/2².
+      return base() + raised(inner("m:sup"), "sup");
     case "m:sSub":
-      return inner("m:e") + raised(inner("m:sub"), "sub");
+      return base() + raised(inner("m:sub"), "sub");
     case "m:sSubSup":
-      return inner("m:e") + raised(inner("m:sub"), "sub") + raised(inner("m:sup"), "sup");
+      return base() + raised(inner("m:sub"), "sub") + raised(inner("m:sup"), "sup");
     case "m:f":
       return `${group(inner("m:num"))}/${group(inner("m:den"))}`;
     case "m:rad": {
@@ -88,21 +93,31 @@ const linearizeMath = (node: XmlNode): string => {
       const symbol = properties && child(properties, "m:chr") ? linearizeMath(properties) : "∫";
       return `${symbol}${inner("m:sub") ? raised(inner("m:sub"), "sub") : ""}${inner("m:sup") ? raised(inner("m:sup"), "sup") : ""} ${inner("m:e")}`;
     }
-    case "m:d":
-      return `(${node.children
+    case "m:d": {
+      // Declared delimiters (|x|, [a], {b}) are kept; Word's default is parentheses.
+      const properties = child(node, "m:dPr");
+      const delimiter = (name: string, fallback: string) => {
+        const declared = properties && child(properties, name);
+        return declared ? linearizeMath(declared) : fallback;
+      };
+      return `${delimiter("m:begChr", "(")}${node.children
         .filter((item) => item.name === "m:e")
         .map(linearizeMath)
-        .join(", ")})`;
+        .join(", ")}${delimiter("m:endChr", ")")}`;
+    }
     default:
       return node.children.map(linearizeMath).join("");
   }
 };
 
-/** The n-ary operator symbol lives in an attribute, which the fragment reader does not keep. */
+/**
+ * Operator and delimiter characters live in attributes, which the fragment reader does not keep:
+ * they become text inside their element. An empty value (no delimiter) stays empty.
+ */
 const naryOperators = (xml: string) =>
   xml.replace(
-    /<m:chr m:val="([^"]+)"\s*\/>/g,
-    (_match, symbol: string) => `<m:chr/><m:t>${symbol}</m:t>`,
+    /<m:(chr|begChr|endChr) m:val="([^"]*)"\s*\/>/g,
+    (_match, name: string, symbol: string) => `<m:${name}><m:t>${symbol}</m:t></m:${name}>`,
   );
 
 const mathAsRun = (xml: string) => {
@@ -290,12 +305,54 @@ export const docxStyleMap = [
  * - an image inside a paragraph moved out to its own block (the reader drops inline images);
  * - several paragraphs in one table cell kept apart by a line break instead of run together.
  */
+/**
+ * A paragraph's content with each image moved out to block level. Formatting open at the image
+ * (<strong>, <a>…) is closed before it and reopened after, so the text around keeps its look.
+ */
+const splitParagraphAtImages = (inner: string) => {
+  const open: Array<{ name: string; tag: string }> = [];
+  let html = "<p>";
+  for (const token of inner.split(/(<[^>]+>)/)) {
+    const tag = /^<(\/?)([a-z0-9]+)\b[^>]*?(\/?)>$/i.exec(token);
+    if (!tag) html += token;
+    else if (tag[2]!.toLowerCase() === "img") {
+      const reopen = open.map((item) => item.tag).join("");
+      const close = [...open]
+        .reverse()
+        .map((item) => `</${item.name}>`)
+        .join("");
+      html += `${close}</p>${token}<p>${reopen}`;
+    } else {
+      if (tag[1]) {
+        const index = open.map((item) => item.name).lastIndexOf(tag[2]!.toLowerCase());
+        if (index >= 0) open.splice(index, 1);
+      } else if (!tag[3] && tag[2]!.toLowerCase() !== "br")
+        open.push({ name: tag[2]!.toLowerCase(), tag: token });
+      html += token;
+    }
+  }
+  // Empty paragraphs (only reopened formatting) left at the edges are dropped.
+  return `${html}</p>`.replace(/<p>(?:\s|<(?!img|br)[a-z0-9]+\b[^>]*>|<\/[a-z0-9]+>)*<\/p>/gi, "");
+};
+
 export const adjustDocxHtml = (html: string) =>
   html
     .replace(/\s*<a href="#(?:footnote|endnote)-ref-[^"]*">↑<\/a>/g, "")
+    // Each text piece is raised on its own, so markup inside (a link, a strike) stays around it.
     .replace(/<(sup|sub)>([\s\S]*?)<\/\1>/g, (_match, tag: "sup" | "sub", inner: string) => {
-      const text = unescapeXml(inner.replace(/<[^>]+>/g, "")).replace(/^\[(.*)\]$/, "$1");
-      return escapeXml(toScript(text, tag) ?? text);
+      const pieces = inner.split(/(<[^>]+>)/);
+      const texts = pieces.filter((piece, index) => index % 2 === 0 && piece.trim());
+      // A footnote mark arrives as "[1]": the brackets are mammoth's, not the document's.
+      const scripted = texts.map((piece) =>
+        toScript(unescapeXml(piece).replace(/^\[(.*)\]$/, "$1"), tag),
+      );
+      if (scripted.some((piece) => piece === null)) return inner;
+      let next = 0;
+      return pieces
+        .map((piece, index) =>
+          index % 2 === 0 && piece.trim() ? escapeXml(scripted[next++]!) : piece,
+        )
+        .join("");
     })
     .replace(
       /<mark class="lazuli-hl-(\w+)">([\s\S]*?)<\/mark>/g,
@@ -303,8 +360,7 @@ export const adjustDocxHtml = (html: string) =>
     )
     .replace(
       /<p>((?:(?!<\/p>)[\s\S])*?<img\b(?:(?!<\/p>)[\s\S])*?)<\/p>/g,
-      (_match, inner: string) =>
-        `<p>${inner.replace(/(<img\b[^>]*>)/g, "</p>$1<p>")}</p>`.replace(/<p>\s*<\/p>/g, ""),
+      (_match, inner: string) => splitParagraphAtImages(inner),
     )
     .replace(
       /<(td|th)\b([^>]*)>([\s\S]*?)<\/\1>/g,

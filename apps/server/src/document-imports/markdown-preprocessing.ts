@@ -73,12 +73,20 @@ const FOOTNOTE_DEFINITION = /^ {0,3}\[\^([^\]]+)\]:\s?(.*)$/;
 
 const normalizeLabel = (label: string) => label.trim().replace(/\s+/g, " ").toLowerCase();
 
-/** Applies `rewrite` to the parts of a line outside `inline code` spans. */
-const outsideInlineCode = (line: string, rewrite: (text: string) => string) =>
-  line
-    .split(/(`+[^`]*`+)/)
-    .map((part, index) => (index % 2 === 1 ? part : rewrite(part)))
-    .join("");
+/**
+ * Applies `rewrite` to the parts of a line outside `inline code` spans. A span closes on a run of
+ * as many backticks as opened it, so ``a `b` c`` stays one span with its inner backticks.
+ */
+const INLINE_CODE = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g;
+const outsideInlineCode = (line: string, rewrite: (text: string) => string) => {
+  let result = "";
+  let cursor = 0;
+  for (const match of line.matchAll(INLINE_CODE)) {
+    result += rewrite(line.slice(cursor, match.index)) + match[0];
+    cursor = match.index + match[0].length;
+  }
+  return result + rewrite(line.slice(cursor));
+};
 
 export const preprocessMarkdown = (source: string) => {
   const warnings: string[] = [];
@@ -103,7 +111,11 @@ export const preprocessMarkdown = (source: string) => {
     }
     inCode[index] = fence !== null;
     if (fence) continue;
-    const definition = REFERENCE_DEFINITION.exec(line);
+    // A definition cannot interrupt a paragraph: mid-paragraph, "[x]: y" is just text.
+    const previous = index > 0 ? lines[index - 1]! : "";
+    const startsBlock =
+      index === 0 || !previous.trim() || previous === "\u0000" || /^ {0,3}#/.test(previous);
+    const definition = startsBlock ? REFERENCE_DEFINITION.exec(line) : null;
     if (definition) {
       references.set(normalizeLabel(definition[1]!), definition[2]!);
       lines[index] = "\u0000";
@@ -117,6 +129,11 @@ export const preprocessMarkdown = (source: string) => {
       // <https://…> and <nome@dominio> autolinks.
       .replace(/<((?:https?:\/\/|mailto:)[^\s<>]+)>/gi, "[$1]($1)")
       .replace(/<([^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)>/g, "[$1](mailto:$1)")
+      // ![alt][id] first resolves to ![alt](url), so it follows the image rule below.
+      .replace(/!\[([^\]]*)\]\[([^\]]*)\]/g, (match, alt: string, id: string) => {
+        const url = references.get(normalizeLabel(id || alt));
+        return url ? `![${alt}](${url})` : match;
+      })
       // Images: an external one stays reachable as a link, an embedded (data:) one cannot be kept.
       .replace(
         /!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g,

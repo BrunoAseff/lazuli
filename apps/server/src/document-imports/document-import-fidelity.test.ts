@@ -97,6 +97,17 @@ describe("plain text imports", () => {
     ]);
   });
 
+  it("nests list items under their own parent at every depth", async () => {
+    const result = await convertText("text/plain", "- a\n  - b\n    - c\n      - d\n- e");
+    expect(outline(result.blocks)).toEqual([
+      "bulletListItem: a",
+      "  bulletListItem: b",
+      "    bulletListItem: c",
+      "      bulletListItem: d",
+      "bulletListItem: e",
+    ]);
+  });
+
   it("turns Windows line endings into plain line breaks", async () => {
     const result = await convertText("text/plain", "linha 1\r\nlinha 2\r\n\r\noutro");
     expect(outline(result.blocks)).toEqual(["paragraph: linha 1\nlinha 2", "paragraph: outro"]);
@@ -104,6 +115,23 @@ describe("plain text imports", () => {
 });
 
 describe("Markdown imports", () => {
+  it("keeps reference images, mid-paragraph brackets and long code spans as written", async () => {
+    const result = await convertText(
+      "text/markdown",
+      [
+        "![diagrama][img] e `` `https://a.com` `` em código.",
+        "Linha de parágrafo",
+        "[x]: não é definição",
+        "",
+        "[img]: https://img.com/d.png",
+      ].join("\n"),
+    );
+    expect(result.warnings).toContain("Imagens de endereços externos foram mantidas como links.");
+    expect(JSON.stringify(result.blocks)).toContain('"href":"https://img.com/d.png"');
+    expect(JSON.stringify(result.blocks)).toContain("[x]: não é definição");
+    expect(JSON.stringify(result.blocks)).toContain('"text":"`https://a.com`"');
+  });
+
   it("does not fail the whole document over a link the editor cannot open", async () => {
     const result = await convertText(
       "text/markdown",
@@ -218,6 +246,35 @@ describe("DOCX imports", () => {
     );
     expect(outline(result.blocks)).toEqual([
       "paragraph: Veja [o site](https://campo.com): E=mc²(a+b)/2",
+    ]);
+  });
+
+  it("raises compound bases as a whole and keeps declared delimiters", async () => {
+    const result = await docx(
+      paragraph(
+        "<m:oMath><m:sSup><m:e><m:f><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:oMath>" +
+          run(" e ") +
+          '<m:oMath><m:d><m:dPr><m:begChr m:val="|"/><m:endChr m:val="|"/></m:dPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:d></m:oMath>',
+      ),
+    );
+    expect(outline(result.blocks)).toEqual(["paragraph: (a/b)² e |x|"]);
+  });
+
+  it("keeps the formatting around an image that splits a bold sentence", async () => {
+    const image =
+      '<w:r><w:drawing><wp:inline><wp:extent cx="9525" cy="9525"/><wp:docPr id="1" name="a"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="a"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImage"/></pic:blipFill><pic:spPr/></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+    const bold = "<w:b/>";
+    const result = await docx(
+      paragraph(
+        run("antes ", bold) +
+          image.replace("<w:r>", `<w:r><w:rPr>${bold}</w:rPr>`) +
+          run(" depois", bold),
+      ),
+    );
+    expect(outline(result.blocks)).toEqual([
+      "paragraph: {bold:antes }",
+      "image: ",
+      "paragraph: {bold: depois}",
     ]);
   });
 

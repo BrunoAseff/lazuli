@@ -96,6 +96,33 @@ describe("PDF document converter", () => {
     expect(outlineOf(elements)).toEqual(["paragraph: f(x) = ax² + b"]);
   });
 
+  it("raises a script over a one-letter base, and links only the part of an item under a link", () => {
+    expect(
+      outlineOf(
+        convertPdfTextLines([textItem("x", 72, 700), { ...textItem("2", 79, 704, 7), width: 4 }]),
+      ),
+    ).toEqual(["paragraph: x²"]);
+    const [before, linked] = applyPdfLinks(
+      [{ ...textItem("Site: https://a.com", 72, 600), width: 114 }],
+      [{ href: "https://a.com", rect: [108, 597, 186, 612] }],
+    ) as Array<{ str: string; href?: string }>;
+    expect([before?.str, before?.href, linked?.str, linked?.href]).toEqual([
+      "Site: ",
+      undefined,
+      "https://a.com",
+      "https://a.com",
+    ]);
+  });
+
+  it("keeps chapter titles that repeat in the top band apart from running headers", () => {
+    const page = (number: number) => ({
+      height: 842,
+      lines: [{ text: `Capítulo ${number}`, y: 820 }],
+    });
+    const isEdge = findRepeatedEdges([page(1), page(2), page(3)]);
+    expect(isEdge("Capítulo 2", 820, 842)).toBe(false);
+  });
+
   it("keeps a title that wraps onto a second line as one heading", () => {
     const elements = convertPdfTextLines([
       textItem("Sistemas Operacionais — Gerência", 72, 760, 24, "bold"),
