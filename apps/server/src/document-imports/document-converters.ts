@@ -33,6 +33,13 @@ const DOCX_MAX_ENTRY_BYTES = 25 * 1024 * 1024;
 const DOCX_MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024;
 const DOCX_MAX_COMPRESSION_RATIO = 200;
 
+/**
+ * Reads every entry of the DOCX for real before mammoth sees it. The sizes in a zip's directory are
+ * whatever its author wrote: a small declared size can hide gigabytes of deflate (a zip bomb), and
+ * mammoth would inflate all of it into memory outside the worker's heap limit. Each entry is
+ * streamed here and counted, so the archive is refused as soon as any entry yields more than it
+ * declared or than the caps; afterwards mammoth's own inflate is bounded by those same sizes.
+ */
 export const validateDocxArchive = (bytes: Uint8Array) =>
   new Promise<void>((resolve, reject) => {
     yauzl.fromBuffer(
@@ -43,14 +50,18 @@ export const validateDocxArchive = (bytes: Uint8Array) =>
           reject(new ImportConversionError("INVALID_DOCX_ARCHIVE", ""));
           return;
         }
+        let settled = false;
         let entries = 0;
         let uncompressedBytes = 0;
         let documentEntryFound = false;
-        const fail = () => {
+        const fail = (code = "UNSAFE_DOCX_ARCHIVE") => {
+          if (settled) return;
+          settled = true;
           archive.close();
-          reject(new ImportConversionError("UNSAFE_DOCX_ARCHIVE", ""));
+          reject(new ImportConversionError(code, ""));
         };
         archive.on("entry", (entry) => {
+          if (settled) return;
           entries += 1;
           uncompressedBytes += entry.uncompressedSize;
           if (entry.fileName === "word/document.xml") documentEntryFound = true;
@@ -65,14 +76,38 @@ export const validateDocxArchive = (bytes: Uint8Array) =>
             fail();
             return;
           }
-          archive.readEntry();
+          if (entry.fileName.endsWith("/")) {
+            archive.readEntry();
+            return;
+          }
+          archive.openReadStream(entry, (streamError, stream) => {
+            if (streamError || !stream) {
+              fail("INVALID_DOCX_ARCHIVE");
+              return;
+            }
+            let read = 0;
+            stream.on("data", (chunk: Buffer) => {
+              read += chunk.length;
+              if (read > entry.uncompressedSize || read > DOCX_MAX_ENTRY_BYTES) {
+                stream.destroy();
+                fail();
+              }
+            });
+            // yauzl's validateEntrySizes raises here when the data ends short of or past the size.
+            stream.once("error", () => fail());
+            stream.once("end", () => {
+              if (!settled) archive.readEntry();
+            });
+          });
         });
         archive.once("end", () => {
+          if (settled) return;
+          settled = true;
           archive.close();
           if (!documentEntryFound) reject(new ImportConversionError("INVALID_DOCX_ARCHIVE", ""));
           else resolve();
         });
-        archive.once("error", () => reject(new ImportConversionError("INVALID_DOCX_ARCHIVE", "")));
+        archive.once("error", () => fail("INVALID_DOCX_ARCHIVE"));
         archive.readEntry();
       },
     );

@@ -8,6 +8,7 @@ import { and, asc, eq, inArray, isNull, lt, max, sql } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 
 import type { Database, QueryExecutor } from "../database/client.ts";
+import { documentTextFits } from "../commercial/content-limits.ts";
 import { getStorageLimitBytes } from "../commercial/commercial-service.ts";
 import { exceedsCommercialLimit } from "../commercial/commercial-limit-enforcement.ts";
 import {
@@ -61,7 +62,7 @@ export const collectDescendantIds = (
   return ids;
 };
 
-export const listProjectTree = async (db: Database, userId: string, projectId: string) => {
+export const listProjectTree = async (db: QueryExecutor, userId: string, projectId: string) => {
   const [owned] = await db
     .select({ id: project.id })
     .from(project)
@@ -144,50 +145,63 @@ export const updateProjectItem = async (
   projectId: string,
   itemId: string,
   input: UpdateProjectItemInput,
-) => {
-  const [current] = await db
-    .select({ item: projectItem })
-    .from(projectItem)
-    .innerJoin(project, eq(project.id, projectItem.projectId))
-    .where(
-      and(
-        eq(projectItem.id, itemId),
-        eq(projectItem.projectId, projectId),
-        ownedProject(userId, projectId),
-      ),
-    )
-    .limit(1);
-  if (!current) return { kind: "not-found" as const };
+) =>
+  // In one transaction behind the project's row lock: two moves at once (A into B, B into A)
+  // would each pass the cycle check against the old tree and leave both folders unreachable.
+  db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select({ id: project.id })
+      .from(project)
+      .where(and(eq(project.id, projectId), eq(project.userId, userId)))
+      .limit(1)
+      .for("update");
+    if (!locked) return { kind: "not-found" as const };
+    const [current] = await tx
+      .select({ item: projectItem })
+      .from(projectItem)
+      .innerJoin(project, eq(project.id, projectItem.projectId))
+      .where(
+        and(
+          eq(projectItem.id, itemId),
+          eq(projectItem.projectId, projectId),
+          ownedProject(userId, projectId),
+        ),
+      )
+      .limit(1);
+    if (!current) return { kind: "not-found" as const };
 
-  let tree: Awaited<ReturnType<typeof listProjectTree>> | undefined;
-  if (input.parentId !== undefined) {
-    tree = await listProjectTree(db, userId, projectId);
-    if (!tree) return { kind: "not-found" as const };
-    if (!isValidProjectItemParent(tree, itemId, input.parentId))
-      return { kind: "invalid-parent" as const };
-  }
+    let tree: Awaited<ReturnType<typeof listProjectTree>> | undefined;
+    if (input.parentId !== undefined) {
+      tree = await listProjectTree(tx, userId, projectId);
+      if (!tree) return { kind: "not-found" as const };
+      if (!isValidProjectItemParent(tree, itemId, input.parentId))
+        return { kind: "invalid-parent" as const };
+    }
 
-  const titleChanged = input.title !== undefined && input.title !== current.item.title;
-  const parentChanged = input.parentId !== undefined && input.parentId !== current.item.parentId;
-  if (!titleChanged && !parentChanged) return { kind: "ok" as const, item: current.item };
+    const titleChanged = input.title !== undefined && input.title !== current.item.title;
+    const parentChanged = input.parentId !== undefined && input.parentId !== current.item.parentId;
+    if (!titleChanged && !parentChanged) return { kind: "ok" as const, item: current.item };
 
-  const values: Partial<typeof projectItem.$inferInsert> & { updatedAt: Date } = {
-    updatedAt: new Date(),
-  };
-  if (titleChanged) values.title = input.title;
-  if (parentChanged) {
-    values.parentId = input.parentId;
-    const siblings = tree!.filter((item) => item.parentId === input.parentId && item.id !== itemId);
-    values.position = siblings.reduce((highest, item) => Math.max(highest, item.position), -1) + 1;
-  }
+    const values: Partial<typeof projectItem.$inferInsert> & { updatedAt: Date } = {
+      updatedAt: new Date(),
+    };
+    if (titleChanged) values.title = input.title;
+    if (parentChanged) {
+      values.parentId = input.parentId;
+      const siblings = tree!.filter(
+        (item) => item.parentId === input.parentId && item.id !== itemId,
+      );
+      values.position =
+        siblings.reduce((highest, item) => Math.max(highest, item.position), -1) + 1;
+    }
 
-  const [updated] = await db
-    .update(projectItem)
-    .set(values)
-    .where(and(eq(projectItem.id, itemId), eq(projectItem.projectId, projectId)))
-    .returning();
-  return updated ? { kind: "ok" as const, item: updated } : { kind: "not-found" as const };
-};
+    const [updated] = await tx
+      .update(projectItem)
+      .set(values)
+      .where(and(eq(projectItem.id, itemId), eq(projectItem.projectId, projectId)))
+      .returning();
+    return updated ? { kind: "ok" as const, item: updated } : { kind: "not-found" as const };
+  });
 
 export const deleteProjectItem = async (
   db: Database,
@@ -279,6 +293,7 @@ export const saveDocumentContent = async (
     const [current] = await tx
       .select({
         content: document.content,
+        contentByteSize: document.contentByteSize,
         revision: document.revision,
         updatedAt: projectItem.updatedAt,
       })
@@ -296,6 +311,15 @@ export const saveDocumentContent = async (
     if (!current) return { kind: "not-found" as const };
     if (current.revision !== input.expectedRevision)
       return { kind: "conflict" as const, revision: current.revision };
+
+    // Checked before images are attached: a refused save must leave them as they were. Shrinking
+    // or keeping size never hits the ceiling; only growth is checked.
+    const contentByteSize = Buffer.byteLength(JSON.stringify(input.content));
+    if (
+      contentByteSize > current.contentByteSize &&
+      !(await documentTextFits(tx, userId, documentId, contentByteSize))
+    )
+      return { kind: "text-limit" as const };
 
     const referencedAssetIds = collectReferencedAssetIds(input.content);
     if (referencedAssetIds.length) {
@@ -326,7 +350,6 @@ export const saveDocumentContent = async (
       };
 
     const now = new Date();
-    const contentByteSize = Buffer.byteLength(JSON.stringify(input.content));
     const [saved] = await tx
       .update(document)
       .set({

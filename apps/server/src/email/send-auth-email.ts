@@ -6,7 +6,7 @@ import type { ServerEnv } from "../config.ts";
 
 type AuthEmailData = {
   email: string;
-  name: string;
+  name?: string;
   token: string;
   url: string;
 };
@@ -26,9 +26,7 @@ export const createAuthEmailSender = (
   env: ServerEnv,
   logger: FastifyBaseLogger,
   options: {
-    createMessage: (
-      data: Pick<AuthEmailData, "name" | "url"> & { websiteUrl: string },
-    ) => AuthEmailMessage;
+    createMessage: (data: { name: string; url: string; websiteUrl: string }) => AuthEmailMessage;
     idempotencyPrefix: string;
     logMessage: string;
   },
@@ -36,7 +34,7 @@ export const createAuthEmailSender = (
   const send = createEmailTransport(env);
 
   return async ({ email, name, token, url }: AuthEmailData) => {
-    const message = options.createMessage({ name, url, websiteUrl: env.WEBSITE_URL });
+    const message = options.createMessage({ name: name ?? "", url, websiteUrl: env.WEBSITE_URL });
     const operationId = createHash("sha256").update(token).digest("hex").slice(0, 32);
     await send({
       to: email,

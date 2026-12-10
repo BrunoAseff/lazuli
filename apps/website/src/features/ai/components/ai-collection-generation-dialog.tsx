@@ -642,7 +642,12 @@ export const AiCollectionGenerationDialog = ({
         onOperationChange?.(response.operationId);
       }
     } catch (error) {
-      toast.error(getApiErrorMessage(error, "Não foi possível iniciar a geração."));
+      toast.error(
+        getApiErrorMessage(error, "Não foi possível iniciar a geração.", {
+          AI_FAILED_OUTPUT_LIMIT:
+            "Várias gerações seguidas não trouxeram material válido. Tente novamente em alguns minutos.",
+        }),
+      );
     }
   };
 
@@ -704,11 +709,23 @@ export const AiCollectionGenerationDialog = ({
         setFlashcards((items) => items.filter(({ id }) => !savedIds.has(id)));
         setQuizQuestions((items) => items.filter(({ id }) => !savedIds.has(id)));
       } catch (error) {
-        if (created)
+        // Batches already saved stay saved: the page shows them, the rest waits in the review.
+        if (created) {
           toast.success(
             `${studyItemCount(kind, created)} ${studyItemAgreement(kind, created, "adicionad")} à coleção.`,
           );
-        toast.error(getApiErrorMessage(error, "Não foi possível salvar os materiais."));
+          onApproved?.();
+        }
+        toast.error(
+          getApiErrorMessage(error, "Não foi possível salvar os materiais.", {
+            FLASHCARD_LIMIT_REACHED:
+              "Sua conta atingiu o limite de flashcards. Exclua cards que não usa mais.",
+            QUIZ_QUESTION_LIMIT_REACHED:
+              "Sua conta atingiu o limite de questões. Exclua questões que não usa mais.",
+            DOCUMENT_TEXT_LIMIT_REACHED:
+              "Sua conta atingiu o limite de texto em documentos. Exclua documentos que não usa mais.",
+          }),
+        );
         return;
       }
     }

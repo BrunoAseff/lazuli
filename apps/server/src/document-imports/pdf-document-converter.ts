@@ -48,6 +48,8 @@ type TextContent = Extract<DocumentInlineContent, { type: "text" }>;
 
 const PDF_IMAGE_RESOLUTION_TIMEOUT_MS = 3_000;
 const PDF_MAX_EXTRACTED_IMAGES = 50;
+/** The largest page image decoded, in pixels (20 MP: a 5000×4000 scan). */
+const PDF_MAX_IMAGE_PIXELS = 20_000_000;
 
 class PdfImportError extends Error {
   constructor(readonly code: string) {
@@ -496,7 +498,7 @@ const encodePdfImage = async (
   if (!image.data || image.width <= 0 || image.height <= 0) return null;
   if (![ImageKind.RGB_24BPP, ImageKind.RGBA_32BPP].includes(image.kind ?? -1)) return null;
   const pixelCount = image.width * image.height;
-  if (pixelCount > 20_000_000) return null;
+  if (pixelCount > PDF_MAX_IMAGE_PIXELS) return null;
   const channels = image.kind === ImageKind.RGBA_32BPP ? 4 : 3;
   if (image.data.length < pixelCount * channels) return null;
   const raw = sharp(Buffer.from(image.data.buffer, image.data.byteOffset, pixelCount * channels), {
@@ -618,7 +620,14 @@ export const convertPdfDocument = async (
   bytes: Uint8Array,
   onProgress: (current: number, total: number) => Promise<void>,
 ) => {
-  const loadingTask = getDocument({ data: bytes, disableFontFace: true, useSystemFonts: false });
+  const loadingTask = getDocument({
+    data: bytes,
+    disableFontFace: true,
+    // pdf.js decodes images into buffers outside the worker's heap limit: a page image declaring
+    // huge dimensions is refused before decoding instead of after (same cap as below).
+    maxImageSize: PDF_MAX_IMAGE_PIXELS,
+    useSystemFonts: false,
+  });
   const pdf = await loadingTask.promise;
   if (pdf.numPages > DOCUMENT_IMPORT_MAX_PDF_PAGES)
     throw new PdfImportError("PDF_PAGE_LIMIT_EXCEEDED");

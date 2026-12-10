@@ -333,7 +333,7 @@ O arquivo [`.env.example`](.env.example) lista todas, com comentários. Resumo p
 | Grupo         | Variáveis                                                                                                                                 |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Website       | `WEBSITE_PORT`, `VITE_API_URL`, `VITE_ANALYTICS_ENABLED`, `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST`                                         |
-| Servidor      | `SERVER_HOST`, `SERVER_PORT` (ou `PORT`), `WEBSITE_URL`, `LOG_LEVEL`, `LOG_PRETTY`, `TRUST_PROXY`                                         |
+| Servidor      | `SERVER_HOST`, `SERVER_PORT` (ou `PORT`), `WEBSITE_URL`, `LOG_LEVEL`, `LOG_PRETTY`, `CLIENT_IP_HEADER`                                    |
 | Banco         | `DATABASE_URL`                                                                                                                            |
 | Autenticação  | `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                                                       |
 | IA            | `AI_REAL_CALLS_ENABLED`, `AI_MODEL`, `AI_GENERATION_TIMEOUT_MS`, `OPENAI_API_KEY`                                                         |

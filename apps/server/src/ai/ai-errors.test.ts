@@ -23,6 +23,8 @@ describe("AI error normalization", () => {
       code: "AI_INVALID_OUTPUT",
       retryable: false,
     });
+    const noObject = Object.assign(new Error("no object"), { name: "AI_NoObjectGeneratedError" });
+    expect(normalizeAiError(noObject)).toMatchObject({ code: "AI_INVALID_OUTPUT" });
   });
 
   it("does not expose the provider error message", () => {

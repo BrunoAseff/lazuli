@@ -13,6 +13,7 @@ import type { Auth } from "../auth/auth.ts";
 import type { AnalyticsService } from "../analytics/analytics-service.ts";
 import { requireSession } from "../auth/require-session.ts";
 import type { Database } from "../database/client.ts";
+import { contentLimitError } from "../commercial/content-limits.ts";
 import { sendCommercialLimitError } from "../commercial/commercial-limit-errors.ts";
 import { createMutationAuthorizer, sendValidationError } from "../routes/route-helpers.ts";
 import { createRequestRateLimiter } from "../security/request-rate-limiter.ts";
@@ -43,7 +44,9 @@ const sendAiError = async (
   if (error.code === "AI_INSUFFICIENT_CREDITS")
     return sendCommercialLimitError(reply, database, userId, error.code);
   const status =
-    error.code === "AI_RATE_LIMITED" || error.code === "AI_CONCURRENCY_LIMITED"
+    error.code === "AI_RATE_LIMITED" ||
+    error.code === "AI_CONCURRENCY_LIMITED" ||
+    error.code === "AI_FAILED_OUTPUT_LIMIT"
       ? 429
       : error.code === "AI_CONFIGURATION_ERROR"
         ? 503
@@ -283,6 +286,11 @@ export const createAiGenerationRoutes = ({
           message: "A melhoria aceita apenas o conteúdo textual gerado nesta etapa.",
         });
       if (result.kind === "invalid") return sendValidationError(reply);
+      if (result.kind === "changed")
+        return reply.status(409).send({
+          code: "AI_MATERIAL_CHANGED",
+          message: "Este material foi editado depois da sugestão. Peça uma nova melhoria.",
+        });
       await analytics?.capture(session.user.id, "ai_proposal_approved", {
         kind: input.data.kind === "flashcard" ? "flashcard" : "quiz",
         quantity: 1,
@@ -442,6 +450,16 @@ export const createAiGenerationRoutes = ({
           .status(404)
           .send({ code: "COLLECTION_NOT_FOUND", message: "A coleção não foi encontrada." });
       if (result.kind === "invalid-items") return sendValidationError(reply);
+      if (result.kind === "limit")
+        return reply
+          .status(403)
+          .send(
+            result.material === "documentText"
+              ? contentLimitError.documentText
+              : result.material === "flashcard"
+                ? contentLimitError.flashcards
+                : contentLimitError.quizQuestions,
+          );
       await analytics?.capture(session.user.id, "ai_proposal_approved", result.analytics);
       return { createdIds: result.createdIds, revision: result.revision };
     });

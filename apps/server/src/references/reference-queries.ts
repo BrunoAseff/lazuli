@@ -153,6 +153,10 @@ const validateTargets = async (
 ) => {
   const flashcardIds = targets.filter(({ type }) => type === "flashcard").map(({ id }) => id);
   const quizQuestionIds = targets.filter(({ type }) => type === "quizQuestion").map(({ id }) => id);
+  // One lock per target, in a fixed order, before counting: concurrent requests for the same card
+  // or question then count one after another instead of all seeing room under the limit.
+  for (const id of [...flashcardIds, ...quizQuestionIds].sort())
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`reference-target:${id}`}))`);
   const [cards, questions, referenceCounts] = await Promise.all([
     flashcardIds.length
       ? tx

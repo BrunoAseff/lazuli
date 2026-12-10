@@ -31,7 +31,6 @@ const testEnv: ServerEnv = {
   S3_SECRET_ACCESS_KEY: "lazuli-local-secret",
   SERVER_HOST: "127.0.0.1",
   SERVER_PORT: 3001,
-  TRUST_PROXY: false,
   WEBSITE_URL: "http://localhost:3000",
 };
 
@@ -71,5 +70,11 @@ describe("healthRoutes", () => {
     expect(response.headers["access-control-allow-methods"]).toContain("PUT");
     expect(response.headers["access-control-allow-methods"]).toContain("PATCH");
     expect(response.headers["access-control-allow-methods"]).toContain("DELETE");
+  });
+  it("sends the baseline security headers on every response", async () => {
+    const response = await app.inject({ method: "GET", url: "/api/health" });
+    expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    expect(response.headers["referrer-policy"]).toBe("no-referrer");
+    expect(response.headers["cache-control"]).toBe("no-store");
   });
 });

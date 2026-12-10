@@ -288,6 +288,27 @@
       "when": 1795210243120,
       "tag": "0040_single_study_goal",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796873048376,
+      "tag": "0041_auth_rate_limit",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796873268409,
+      "tag": "0042_import_manual_retries",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796905183260,
+      "tag": "0043_import_starts",
+      "breakpoints": true
     }
   ]
 }

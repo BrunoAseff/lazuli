@@ -22,7 +22,10 @@ import {
 } from "@/components/ui/dialog.tsx";
 import { OverflowTooltip } from "@/components/overflow-tooltip.tsx";
 import { useImportFlashcards, usePreviewFlashcardImport } from "../api/flashcard-queries.ts";
-import { getFlashcardCollectionErrorMessage } from "../flashcard-messages.ts";
+import {
+  flashcardImportMessages,
+  getFlashcardCollectionErrorMessage,
+} from "../flashcard-messages.ts";
 
 const PREVIEW_PAGE_SIZE = 25;
 
@@ -80,7 +83,11 @@ export const FlashcardImportDialog = ({
       resetAndClose();
     } catch (error) {
       toast.error(
-        getFlashcardCollectionErrorMessage(error, "Não foi possível importar os flashcards."),
+        getFlashcardCollectionErrorMessage(
+          error,
+          "Não foi possível importar os flashcards.",
+          flashcardImportMessages,
+        ),
       );
     }
   };

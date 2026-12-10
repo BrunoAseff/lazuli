@@ -10,6 +10,7 @@ const importItem = (id: string, status: DocumentImport["status"]): DocumentImpor
   documentId: "22222222-2222-4222-8222-222222222222",
   originalName: `${id}.pdf`,
   mimeType: "application/pdf",
+  canRetry: false,
   byteSize: 100,
   status,
   phase: null,

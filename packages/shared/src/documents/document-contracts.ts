@@ -13,8 +13,17 @@ export const DOCUMENT_IMPORT_BINARY_MAX_BYTES = 25 * 1024 * 1024;
 export const DOCUMENT_IMPORT_MAX_ACTIVE = 5;
 export const DOCUMENT_IMPORT_RATE_LIMIT = 20;
 export const DOCUMENT_IMPORT_RATE_WINDOW_MS = 10 * 60 * 1_000;
+/** "Tentar de novo" per import: a file that failed three more times will not pass a fourth. */
+export const DOCUMENT_IMPORT_MAX_MANUAL_RETRIES = 3;
 export const DOCUMENT_IMPORT_MAX_PDF_PAGES = 500;
 export const STORAGE_BASIC_LIMIT_BYTES = 500 * 1024 * 1024;
+/*
+ * Fair-use ceilings on text, apart from the plan's file storage: far above what a student writes
+ * (200 MB is tens of thousands of pages), they only stop an account from filling the database.
+ */
+export const USER_DOCUMENT_TEXT_MAX_BYTES = 200 * 1024 * 1024;
+export const USER_FLASHCARDS_MAX = 20_000;
+export const USER_QUIZ_QUESTIONS_MAX = 20_000;
 
 export const projectItemIdSchema = z.uuid();
 export const projectItemTypeSchema = z.enum(["folder", "document"]);
@@ -47,7 +56,8 @@ const safeHrefSchema = z
   .refine(
     (value) =>
       !hasControlCharacter(value) &&
-      (/^(?:https?:\/\/|mailto:)/i.test(value) || /^(?:\/|#)/.test(value)),
+      // A path inside the app or an anchor; "//host" and "/\\host" are external links in disguise.
+      (/^(?:https?:\/\/|mailto:)/i.test(value) || /^(?:\/(?![/\\])|#)/.test(value)),
     "O link usa um protocolo não permitido.",
   );
 const linkContentSchema = z.object({
@@ -321,6 +331,8 @@ export const documentImportSchema = z.object({
   errorCode: z.string().nullable(),
   warnings: z.array(z.string()),
   resultDocumentId: z.uuid().nullable(),
+  /** A failed import whose file is still kept and that has manual retries left. */
+  canRetry: z.boolean(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   finishedAt: z.iso.datetime().nullable(),

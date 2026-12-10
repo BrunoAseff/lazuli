@@ -6,6 +6,8 @@ const megabytes = (bytes: number) => bytes / (1024 * 1024);
 
 /** What each server refusal means for the person, as the flashcards say theirs. */
 const messages: Record<string, string> = {
+  QUIZ_QUESTION_LIMIT_REACHED:
+    "Sua conta atingiu o limite de questões. Exclua questões que não usa mais.",
   PROJECT_NOT_FOUND: "O projeto escolhido não está mais disponível.",
   COLLECTION_NOT_FOUND: "Esta coleção não está mais disponível.",
   QUESTION_NOT_FOUND: "Esta questão não está mais disponível.",

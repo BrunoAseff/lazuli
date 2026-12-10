@@ -18,6 +18,7 @@ import {
 } from "drizzle-orm";
 
 import type { Database, QueryExecutor, Transaction } from "../database/client.ts";
+import { quizQuestionsFit } from "../commercial/content-limits.ts";
 import { escapeLikePattern } from "../database/sql-search.ts";
 import {
   asset,
@@ -238,6 +239,13 @@ export const createQuizQuestion = async (
   db.transaction(async (tx) => {
     const collection = await ownedCollection(tx, userId, collectionId);
     if (!collection || collection.archivedAt) return { kind: "not-found" as const };
+    // A retry of a question already saved is answered below, even at the ceiling.
+    const [already] = await tx
+      .select({ id: quizQuestion.id })
+      .from(quizQuestion)
+      .where(eq(quizQuestion.id, input.id))
+      .limit(1);
+    if (!already && !(await quizQuestionsFit(tx, userId, 1))) return { kind: "limit" as const };
     const content = summarizeRichContent(input.content);
     const [last] = await tx
       .select({ position: quizQuestion.position })

@@ -95,6 +95,27 @@ describe("document import converters", () => {
     });
   });
 
+  it("refuses a DOCX whose entry inflates past the size it declares (zip bomb)", async () => {
+    const archive = new JSZip();
+    archive.file("[Content_Types].xml", "<Types />");
+    archive.file("word/document.xml", "a".repeat(200_000));
+    const bytes = await archive.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+    // Rewrite the declared uncompressed size of word/document.xml, in its local header and in the
+    // central directory, to 1 KB: the directory now lies, as a crafted bomb's would.
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const name = new TextEncoder().encode("word/document.xml");
+    const nameAt = (offset: number) => name.every((byte, index) => bytes[offset + index] === byte);
+    for (let offset = 0; offset < bytes.length - 46; offset += 1) {
+      const signature = view.getUint32(offset, true);
+      if (signature === 0x04034b50 && nameAt(offset + 30)) view.setUint32(offset + 22, 1_000, true);
+      if (signature === 0x02014b50 && nameAt(offset + 46)) view.setUint32(offset + 24, 1_000, true);
+    }
+
+    await expect(validateDocxArchive(bytes)).rejects.toMatchObject({
+      code: "UNSAFE_DOCX_ARCHIVE",
+    });
+  });
+
   it("preserves DOCX tables as editable table blocks", async () => {
     const archive = new JSZip();
     archive.file(

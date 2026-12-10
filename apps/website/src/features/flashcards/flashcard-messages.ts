@@ -9,6 +9,8 @@ import { getApiErrorMessage } from "@/lib/api-client.ts";
 const megabytes = (bytes: number) => bytes / (1024 * 1024);
 
 const messages: Record<string, string> = {
+  FLASHCARD_LIMIT_REACHED:
+    "Sua conta atingiu o limite de flashcards. Exclua cards que não usa mais.",
   PROJECT_NOT_FOUND: "O projeto escolhido não está mais disponível.",
   COLLECTION_NOT_FOUND: "Esta coleção não está mais disponível.",
   FLASHCARD_NOT_FOUND: "Este flashcard não está mais disponível.",
@@ -29,5 +31,14 @@ const messages: Record<string, string> = {
   FLASHCARD_IMPORT_CONFLICT: "Não foi possível concluir esta importação. Tente novamente.",
 };
 
-export const getFlashcardCollectionErrorMessage = (error: unknown, fallback: string) =>
-  getApiErrorMessage(error, fallback, messages);
+export const getFlashcardCollectionErrorMessage = (
+  error: unknown,
+  fallback: string,
+  overrides: Record<string, string> = {},
+) => getApiErrorMessage(error, fallback, { ...messages, ...overrides });
+
+/** An import is refused whole when it does not fit: a smaller one may still go in. */
+export const flashcardImportMessages = {
+  FLASHCARD_LIMIT_REACHED:
+    "Esta importação passa do limite de flashcards da conta. Importe menos cards ou exclua os que não usa mais.",
+};

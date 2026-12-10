@@ -1,6 +1,7 @@
 export const aiErrorCodes = [
   "AI_CONFIGURATION_ERROR",
   "AI_CONCURRENCY_LIMITED",
+  "AI_FAILED_OUTPUT_LIMIT",
   "AI_INPUT_TOO_LARGE",
   "AI_INSUFFICIENT_CREDITS",
   "AI_INVALID_OUTPUT",
@@ -17,6 +18,8 @@ export type AiErrorCode = (typeof aiErrorCodes)[number];
 const safeMessages: Record<AiErrorCode, string> = {
   AI_CONFIGURATION_ERROR: "A geração por IA não está configurada neste ambiente.",
   AI_CONCURRENCY_LIMITED: "Já existem gerações em andamento. Aguarde a conclusão.",
+  AI_FAILED_OUTPUT_LIMIT:
+    "Várias gerações seguidas não trouxeram material válido. Tente novamente em alguns minutos.",
   AI_INPUT_TOO_LARGE: "O conteúdo selecionado é grande demais para esta geração.",
   AI_INSUFFICIENT_CREDITS: "Você não possui créditos suficientes para esta geração.",
   AI_INVALID_OUTPUT: "A IA não retornou um material válido. Tente novamente.",
@@ -61,7 +64,14 @@ export const normalizeAiError = (error: unknown) => {
   if (retryable || (typeof statusCode === "number" && statusCode >= 500))
     return new AiGenerationError("AI_PROVIDER_UNAVAILABLE", { cause: error, retryable: true });
 
-  if (name.includes("Output") || name.includes("Validation"))
+  // The SDK's "no object generated" and JSON parse errors are the model answering out of shape:
+  // they count toward the invalid-output limit, like a schema failure.
+  if (
+    name.includes("Output") ||
+    name.includes("Validation") ||
+    name.includes("NoObjectGenerated") ||
+    name.includes("JSONParse")
+  )
     return new AiGenerationError("AI_INVALID_OUTPUT", { cause: error });
   return new AiGenerationError("AI_REQUEST_FAILED", { cause: error });
 };

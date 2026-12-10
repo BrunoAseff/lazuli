@@ -50,14 +50,32 @@ import { createLegalAccessGuard } from "./legal/legal-access.ts";
 import { createLegalRoutes } from "./legal/legal-routes.ts";
 import { getLegalStatus } from "./legal/legal-service.ts";
 
+/** Postgres unique_violation (23505), directly or as the cause of a drizzle query error. */
+export const isUniqueViolation = (error: unknown) => {
+  for (let current = error, depth = 0; current && depth < 4; depth += 1) {
+    if (typeof current === "object" && (current as { code?: unknown }).code === "23505")
+      return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+};
+
 export const buildApp = (env: ServerEnv) => {
   const app = Fastify({
     // Requests are logged by route pattern (see logRequest), never by URL.
     logController: new LogController({ disableRequestLogging: true }),
     loggerInstance: createLogger(env),
-    trustProxy: env.TRUST_PROXY,
   });
   app.addHook("onResponse", logRequest);
+  // Every response: never sniffed into another type, no referrer leaked from the API, and private
+  // JSON (projects, documents, account data) never kept by a shared or browser cache unless a
+  // route chose its own caching (asset content, which is private and immutable).
+  app.addHook("onSend", async (_request, reply, payload) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("Referrer-Policy", "no-referrer");
+    if (!reply.hasHeader("Cache-Control")) reply.header("Cache-Control", "no-store");
+    return payload;
+  });
   const database = createDatabase(env.DATABASE_URL);
   const analytics = createAnalyticsService(env, database.db, app.log);
   const storage = createObjectStorage(env);
@@ -101,6 +119,13 @@ export const buildApp = (env: ServerEnv) => {
   void app.register(rawBody, { encoding: false, global: false, runFirst: true });
 
   app.setErrorHandler((error, request, reply) => {
+    // Ids are chosen by the client (for idempotent retries): one that already belongs to another
+    // row is a conflict to report, not a server failure, and says nothing about that row.
+    if (isUniqueViolation(error))
+      return reply.status(409).send({
+        code: "CONFLICT",
+        message: "Este item já existe. Atualize a página e tente novamente.",
+      });
     request.log.error({ err: error }, "unhandled request error");
     const statusCode =
       typeof error === "object" &&
