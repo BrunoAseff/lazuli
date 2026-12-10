@@ -645,7 +645,7 @@ export const AiCollectionGenerationDialog = ({
       toast.error(
         getApiErrorMessage(error, "Não foi possível iniciar a geração.", {
           AI_FAILED_OUTPUT_LIMIT:
-            "Muitas gerações de hoje não trouxeram material válido. Tente novamente amanhã.",
+            "Várias gerações seguidas não trouxeram material válido. Tente novamente em alguns minutos.",
         }),
       );
     }

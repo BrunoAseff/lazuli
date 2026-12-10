@@ -19,7 +19,7 @@ const safeMessages: Record<AiErrorCode, string> = {
   AI_CONFIGURATION_ERROR: "A geração por IA não está configurada neste ambiente.",
   AI_CONCURRENCY_LIMITED: "Já existem gerações em andamento. Aguarde a conclusão.",
   AI_FAILED_OUTPUT_LIMIT:
-    "Muitas gerações de hoje não trouxeram material válido. Tente novamente amanhã.",
+    "Várias gerações seguidas não trouxeram material válido. Tente novamente em alguns minutos.",
   AI_INPUT_TOO_LARGE: "O conteúdo selecionado é grande demais para esta geração.",
   AI_INSUFFICIENT_CREDITS: "Você não possui créditos suficientes para esta geração.",
   AI_INVALID_OUTPUT: "A IA não retornou um material válido. Tente novamente.",
