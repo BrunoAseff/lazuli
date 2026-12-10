@@ -7,6 +7,7 @@ import {
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { HelpTip } from "@/components/help-tip.tsx";
 import { NumberStepper } from "@/components/number-stepper.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import {
@@ -77,9 +78,12 @@ export const StudyGoalFields = ({
         />
       </div>
       <div className="grid gap-2">
-        <Label asChild>
-          <p>Quanto por dia</p>
-        </Label>
+        <div className="flex items-center gap-1">
+          <Label asChild>
+            <p>Quanto por dia</p>
+          </Label>
+          <HelpTip label="Quando uma prática conta">{countingRule[goal.counts]}</HelpTip>
+        </div>
         <RadioGroup
           className="grid gap-2"
           onValueChange={(id) => {
@@ -157,9 +161,6 @@ export const StudyGoalFields = ({
             : "O brilho conta só os dias de estudo."}
         </p>
       </div>
-      <p className="rounded-[var(--radius)] bg-muted/60 px-3 py-2.5 text-xs text-muted-foreground">
-        {countingRule[goal.counts]}
-      </p>
     </div>
   );
 };

@@ -51,6 +51,7 @@ import {
   GraduationCapIcon as GraduationCapIconData,
   HardDriveIcon as HardDriveIconData,
   HeartIcon as HeartIconData,
+  HelpCircleIcon as HelpCircleIconData,
   HistoryIcon as HistoryIconData,
   Home03Icon as HomeIconData,
   Home03Icon as HouseIconData,
@@ -169,6 +170,7 @@ export const FolderXIcon = createIcon(FolderXIconData);
 export const GraduationCapIcon = createIcon(GraduationCapIconData);
 export const HardDriveIcon = createIcon(HardDriveIconData);
 export const HeartIcon = createIcon(HeartIconData);
+export const HelpCircleIcon = createIcon(HelpCircleIconData);
 export const HistoryIcon = createIcon(HistoryIconData);
 export const HomeIcon = createIcon(HomeIconData);
 export const HouseIcon = createIcon(HouseIconData);
