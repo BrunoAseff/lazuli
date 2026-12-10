@@ -1,4 +1,9 @@
-import { STUDY_GOAL_MAX, STUDY_GOAL_MIN, type StudyGoal } from "@lazuli/shared";
+import {
+  GOAL_PRACTICE_ANSWERS,
+  STUDY_GOAL_MAX,
+  STUDY_GOAL_MIN,
+  type StudyGoal,
+} from "@lazuli/shared";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -153,10 +158,17 @@ export const StudyGoalFields = ({
         </p>
       </div>
       <p className="rounded-[var(--radius)] bg-muted/60 px-3 py-2.5 text-xs text-muted-foreground">
-        Uma prática conta ao terminar ou na 20ª resposta.
+        {countingRule[goal.counts]}
       </p>
     </div>
   );
+};
+
+/** When one practice counts for the goal, said for what the goal counts. */
+const countingRule: Record<StudyGoal["counts"], string> = {
+  both: `Cada prática de flashcards ou quiz conta quando você chega ao fim, ou ao responder ${GOAL_PRACTICE_ANSWERS} cards ou perguntas, mesmo sem terminar.`,
+  flashcards: `Cada prática de flashcards conta quando você chega ao fim, ou ao responder ${GOAL_PRACTICE_ANSWERS} cards, mesmo sem terminar.`,
+  quizzes: `Cada quiz conta quando você chega ao fim, ou ao responder ${GOAL_PRACTICE_ANSWERS} perguntas, mesmo sem terminar.`,
 };
 
 export const StudyGoalDialog = ({

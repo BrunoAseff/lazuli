@@ -92,8 +92,12 @@ export function CommandList({
       attributes: true,
       attributeFilter: ["data-selected"],
     });
+    // The sizer too: its width drops when the vertical scrollbar comes back (after the dialog
+    // stops resizing), and the highlight has to narrow with the rows or it pokes out sideways.
     const resize = new ResizeObserver(() => update(true));
     resize.observe(node);
+    const sizer = node.querySelector("[cmdk-list-sizer]");
+    if (sizer) resize.observe(sizer);
     return () => {
       mutations.disconnect();
       resize.disconnect();
@@ -103,7 +107,7 @@ export function CommandList({
     <CommandPrimitive.List
       ref={list}
       className={cn(
-        "min-h-0 flex-1 overflow-y-auto overscroll-contain [&_[cmdk-list-sizer]]:relative",
+        "min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain [&_[cmdk-list-sizer]]:relative",
         className,
       )}
       {...props}
