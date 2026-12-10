@@ -72,12 +72,17 @@ const serializeImport = (item: Awaited<ReturnType<typeof getOwnedDocumentImport>
   });
 };
 
-const detectImportMime = (detectedMime: string | undefined, declared: string, filename: string) => {
+export const detectImportMime = (
+  detectedMime: string | undefined,
+  declared: string,
+  filename: string,
+) => {
   if (declared === "application/pdf") return detectedMime === "application/pdf" ? declared : null;
   if (declared.includes("wordprocessingml")) {
-    return detectedMime === "application/zip" && filename.toLowerCase().endsWith(".docx")
-      ? declared
-      : null;
+    // file-type names a well-formed DOCX (as Word saves it) by its own type and a looser package
+    // as a plain zip: both are checked again, entry by entry, before conversion.
+    const zipped = detectedMime === "application/zip" || detectedMime === declared;
+    return zipped && filename.toLowerCase().endsWith(".docx") ? declared : null;
   }
   if (declared === "text/markdown" || declared === "text/plain") {
     return detectedMime ? null : declared;
