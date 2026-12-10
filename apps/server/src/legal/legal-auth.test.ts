@@ -73,6 +73,8 @@ describe("email and OAuth contract lifecycle", () => {
           }),
         };
       },
+      // The per-person email cooldown claims its slot with one upsert.
+      execute: async () => [{ id: "cooldown" }],
       query: {
         legalAcceptance: {
           findFirst: async () => (rows[0] ? { ...rows[0], acceptedAt: new Date() } : undefined),
@@ -80,7 +82,7 @@ describe("email and OAuth contract lifecycle", () => {
       },
     } as unknown as Database;
     vi.mocked(drizzleAdapter).mockReturnValueOnce(
-      memoryAdapter({ user: [], account: [], session: [], verification: [] }),
+      memoryAdapter({ user: [], account: [], session: [], verification: [], rateLimit: [] }),
     );
     vi.mocked(betterAuth).mockImplementationOnce(actualAuth.betterAuth);
     effects.recordLegalAcceptance.mockImplementationOnce(actualLegal.recordLegalAcceptance);

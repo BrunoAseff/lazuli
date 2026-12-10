@@ -18,6 +18,7 @@ import { createPasswordResetEmailSender } from "../email/send-password-reset-ema
 import { createChangeEmailConfirmationSender } from "../email/send-change-email-confirmation.ts";
 import { initializeNewUser } from "../onboarding/onboarding-content.ts";
 import { isValidAccountName, normalizeAccountName } from "./account-name.ts";
+import { claimEmailCooldown } from "./email-cooldown.ts";
 import { enqueueLifecycleEmail } from "../email/email-outbox.ts";
 import { isCurrentLegalEdition, recordLegalAcceptance } from "../legal/legal-service.ts";
 
@@ -44,6 +45,9 @@ export const createAuth = (
       },
     },
     appName: "Lazúli",
+    // Deleting an account goes through DELETE /api/account (typed email, its own limit, rollback),
+    // which calls auth.api.deleteUser server-side; the raw Better Auth route would skip all that.
+    disabledPaths: ["/delete-user"],
     baseURL: env.BETTER_AUTH_URL,
     database: drizzleAdapter(database, {
       provider: "pg",
@@ -107,9 +111,18 @@ export const createAuth = (
       resetPasswordTokenExpiresIn: 60 * 60,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ token, url, user }) => {
+        // The earlier link stays valid; a second email within the cooldown is just not sent.
+        if (
+          !(await claimEmailCooldown(
+            database,
+            "password-reset",
+            user.id,
+            PASSWORD_RESET_EMAIL_COOLDOWN_SECONDS,
+          ))
+        )
+          return;
         void sendPasswordResetEmail({
           email: user.email,
-          name: user.name,
           token,
           url,
         }).catch((error: unknown) => {
@@ -122,6 +135,15 @@ export const createAuth = (
       expiresIn: 60 * 60,
       sendOnSignUp: true,
       sendVerificationEmail: async ({ token, url, user }) => {
+        if (
+          !(await claimEmailCooldown(
+            database,
+            "verification",
+            user.id,
+            VERIFICATION_EMAIL_COOLDOWN_SECONDS,
+          ))
+        )
+          return;
         void sendVerificationEmail({
           email: user.email,
           name: user.name,
@@ -138,10 +160,13 @@ export const createAuth = (
         allowUnlinkingAll: false,
         enabled: true,
         requireLocalEmailVerified: true,
-        trustedProviders: googleConfigured ? ["google"] : [],
+        // No trusted providers: Google links to an existing account only when Google itself has
+        // verified the address (a trusted provider would link even an unverified one).
       },
     },
     rateLimit: {
+      // In Postgres (table rate_limit): survives restarts and holds across instances.
+      storage: "database",
       customRules: {
         "/request-password-reset": {
           max: 1,
