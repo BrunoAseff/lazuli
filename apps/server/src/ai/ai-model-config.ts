@@ -6,6 +6,12 @@ export const AI_PROVIDER = "openai" as const;
 export const AI_DRAFT_TTL_MS = 24 * 60 * 60 * 1_000;
 export const AI_MAX_CONCURRENT_GENERATIONS_PER_USER = 2;
 export const AI_MAX_GENERATIONS_PER_WINDOW = 30;
+/**
+ * Generations whose output came back unusable are refunded in full, so a request built to fail
+ * ("return nothing") would cost the provider and never the person. Past this many in a day, new
+ * generations wait until the next day.
+ */
+export const AI_MAX_INVALID_OUTPUTS_PER_DAY = 10;
 export const AI_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1_000;
 // JSON and UTF-8 can require substantially more bytes than the normalized text.
 // Keep transport limits derived from the public document limits so both layers agree.

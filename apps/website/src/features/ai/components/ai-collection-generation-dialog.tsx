@@ -642,7 +642,12 @@ export const AiCollectionGenerationDialog = ({
         onOperationChange?.(response.operationId);
       }
     } catch (error) {
-      toast.error(getApiErrorMessage(error, "Não foi possível iniciar a geração."));
+      toast.error(
+        getApiErrorMessage(error, "Não foi possível iniciar a geração.", {
+          AI_FAILED_OUTPUT_LIMIT:
+            "Muitas gerações de hoje não trouxeram material válido. Tente novamente amanhã.",
+        }),
+      );
     }
   };
 

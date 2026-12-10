@@ -406,6 +406,8 @@ export const createAiGenerationService = ({
       if (admission.kind === "insufficient-credits")
         throw new AiGenerationError("AI_INSUFFICIENT_CREDITS");
       if (admission.kind === "rate-limited") throw new AiGenerationError("AI_RATE_LIMITED");
+      if (admission.kind === "failure-limited")
+        throw new AiGenerationError("AI_FAILED_OUTPUT_LIMIT");
       if (admission.kind === "regeneration-active")
         throw new AiGenerationError("AI_REGENERATION_ACTIVE");
       if (admission.kind === "regeneration-limit" || admission.kind === "regeneration-mismatch")
@@ -607,6 +609,8 @@ export const createAiGenerationService = ({
       if (admission.kind === "insufficient-credits")
         throw new AiGenerationError("AI_INSUFFICIENT_CREDITS");
       if (admission.kind === "rate-limited") throw new AiGenerationError("AI_RATE_LIMITED");
+      if (admission.kind === "failure-limited")
+        throw new AiGenerationError("AI_FAILED_OUTPUT_LIMIT");
       if (
         admission.kind === "regeneration-active" ||
         admission.kind === "regeneration-limit" ||
@@ -835,6 +839,8 @@ export const createAiGenerationService = ({
       if (admission.kind === "insufficient-credits")
         throw new AiGenerationError("AI_INSUFFICIENT_CREDITS");
       if (admission.kind === "rate-limited") throw new AiGenerationError("AI_RATE_LIMITED");
+      if (admission.kind === "failure-limited")
+        throw new AiGenerationError("AI_FAILED_OUTPUT_LIMIT");
       if (admission.kind === "regeneration-active")
         throw new AiGenerationError("AI_REGENERATION_ACTIVE");
       if (admission.kind === "regeneration-limit" || admission.kind === "regeneration-mismatch")
@@ -1013,6 +1019,8 @@ export const createAiGenerationService = ({
       if (admission.kind === "insufficient-credits")
         throw new AiGenerationError("AI_INSUFFICIENT_CREDITS");
       if (admission.kind === "rate-limited") throw new AiGenerationError("AI_RATE_LIMITED");
+      if (admission.kind === "failure-limited")
+        throw new AiGenerationError("AI_FAILED_OUTPUT_LIMIT");
       if (admission.kind === "regeneration-active")
         throw new AiGenerationError("AI_REGENERATION_ACTIVE");
       if (admission.kind === "regeneration-limit" || admission.kind === "regeneration-mismatch")

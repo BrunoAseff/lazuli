@@ -3,7 +3,7 @@ import {
   type ApplyAiMaterialImprovementInput,
   type CreateAiMaterialImprovementInput,
 } from "@lazuli/shared";
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 
 import type { Database } from "../database/client.ts";
 import {
@@ -129,6 +129,46 @@ export const applyAiMaterialImprovement = async (
       consumedCredits: operation.consumedCredits,
     });
     if (draft.kind !== input.kind) return { kind: "invalid" as const };
+
+    // The material as it is now, still the person's and unchanged since the improvement was asked
+    // for: applying over a newer edit (another tab, a later save) would silently discard it.
+    const ownedCollections =
+      draft.kind === "flashcard"
+        ? tx
+            .select({ id: flashcardCollection.id })
+            .from(flashcardCollection)
+            .where(eq(flashcardCollection.userId, userId))
+        : tx
+            .select({ id: quizCollection.id })
+            .from(quizCollection)
+            .where(eq(quizCollection.userId, userId));
+    const [current] =
+      draft.kind === "flashcard"
+        ? await tx
+            .select({ updatedAt: flashcard.updatedAt })
+            .from(flashcard)
+            .where(
+              and(
+                eq(flashcard.id, draft.materialId),
+                eq(flashcard.collectionId, draft.collectionId),
+                inArray(flashcard.collectionId, ownedCollections),
+              ),
+            )
+            .for("update")
+        : await tx
+            .select({ updatedAt: quizQuestion.updatedAt })
+            .from(quizQuestion)
+            .where(
+              and(
+                eq(quizQuestion.id, draft.materialId),
+                eq(quizQuestion.collectionId, draft.collectionId),
+                inArray(quizQuestion.collectionId, ownedCollections),
+              ),
+            )
+            .for("update");
+    if (!current) return { kind: "not-found" as const };
+    if (current.updatedAt.toISOString() !== new Date(input.expectedUpdatedAt).toISOString())
+      return { kind: "changed" as const };
 
     const updatedAt = new Date();
     if (input.kind === "flashcard" && draft.kind === "flashcard") {

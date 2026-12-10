@@ -44,7 +44,9 @@ const sendAiError = async (
   if (error.code === "AI_INSUFFICIENT_CREDITS")
     return sendCommercialLimitError(reply, database, userId, error.code);
   const status =
-    error.code === "AI_RATE_LIMITED" || error.code === "AI_CONCURRENCY_LIMITED"
+    error.code === "AI_RATE_LIMITED" ||
+    error.code === "AI_CONCURRENCY_LIMITED" ||
+    error.code === "AI_FAILED_OUTPUT_LIMIT"
       ? 429
       : error.code === "AI_CONFIGURATION_ERROR"
         ? 503
@@ -284,6 +286,11 @@ export const createAiGenerationRoutes = ({
           message: "A melhoria aceita apenas o conteúdo textual gerado nesta etapa.",
         });
       if (result.kind === "invalid") return sendValidationError(reply);
+      if (result.kind === "changed")
+        return reply.status(409).send({
+          code: "AI_MATERIAL_CHANGED",
+          message: "Este material foi editado depois da sugestão. Peça uma nova melhoria.",
+        });
       await analytics?.capture(session.user.id, "ai_proposal_approved", {
         kind: input.data.kind === "flashcard" ? "flashcard" : "quiz",
         quantity: 1,

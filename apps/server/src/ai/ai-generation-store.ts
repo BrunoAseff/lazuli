@@ -16,6 +16,7 @@ import { aiCreditAccount, aiGeneration } from "../database/schema/index.ts";
 import {
   AI_MAX_CONCURRENT_GENERATIONS_PER_USER,
   AI_MAX_GENERATIONS_PER_WINDOW,
+  AI_MAX_INVALID_OUTPUTS_PER_DAY,
   AI_RATE_LIMIT_WINDOW_MS,
 } from "./ai-model-config.ts";
 import type { AiErrorCode } from "./ai-errors.ts";
@@ -67,6 +68,7 @@ export interface AiGenerationStore {
     | { kind: "concurrency-limited" }
     | { kind: "insufficient-credits" }
     | { kind: "rate-limited" }
+    | { kind: "failure-limited" }
     | { kind: "regeneration-active" }
     | { kind: "regeneration-limit" }
     | { kind: "regeneration-mismatch" }
@@ -287,6 +289,19 @@ export const createAiGenerationStore = (database: Database): AiGenerationStore =
         );
       if ((recent?.value ?? 0) >= AI_MAX_GENERATIONS_PER_WINDOW)
         return { kind: "rate-limited" as const };
+      const [invalidToday] = await tx
+        .select({ value: count() })
+        .from(aiGeneration)
+        .where(
+          and(
+            eq(aiGeneration.userId, input.userId),
+            eq(aiGeneration.status, "failed"),
+            eq(aiGeneration.errorCode, "AI_INVALID_OUTPUT"),
+            gte(aiGeneration.createdAt, new Date(Date.now() - 24 * 60 * 60 * 1_000)),
+          ),
+        );
+      if ((invalidToday?.value ?? 0) >= AI_MAX_INVALID_OUTPUTS_PER_DAY)
+        return { kind: "failure-limited" as const };
 
       const reservedCredits = regenerationOfId ? 0 : input.estimatedCredits;
       if (account.availableBalance < reservedCredits)

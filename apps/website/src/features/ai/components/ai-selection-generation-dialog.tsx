@@ -65,6 +65,8 @@ const generationMessages = {
     "Este documento é grande demais para uma única geração. Selecione um trecho menor.",
   AI_INSUFFICIENT_CREDITS: "Você não possui créditos suficientes para esta geração.",
   AI_RATE_LIMITED: "Muitas gerações foram solicitadas. Aguarde um pouco e tente novamente.",
+  AI_FAILED_OUTPUT_LIMIT:
+    "Muitas gerações de hoje não trouxeram material válido. Tente novamente amanhã.",
   AI_REGENERATION_LIMIT: "O limite de três novas tentativas foi atingido.",
 } as const;
 
