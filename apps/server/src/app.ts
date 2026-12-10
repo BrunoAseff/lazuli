@@ -57,6 +57,15 @@ export const buildApp = (env: ServerEnv) => {
     loggerInstance: createLogger(env),
   });
   app.addHook("onResponse", logRequest);
+  // Every response: never sniffed into another type, no referrer leaked from the API, and private
+  // JSON (projects, documents, account data) never kept by a shared or browser cache unless a
+  // route chose its own caching (asset content, which is private and immutable).
+  app.addHook("onSend", async (_request, reply, payload) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("Referrer-Policy", "no-referrer");
+    if (!reply.hasHeader("Cache-Control")) reply.header("Cache-Control", "no-store");
+    return payload;
+  });
   const database = createDatabase(env.DATABASE_URL);
   const analytics = createAnalyticsService(env, database.db, app.log);
   const storage = createObjectStorage(env);

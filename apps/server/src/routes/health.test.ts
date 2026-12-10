@@ -71,4 +71,10 @@ describe("healthRoutes", () => {
     expect(response.headers["access-control-allow-methods"]).toContain("PATCH");
     expect(response.headers["access-control-allow-methods"]).toContain("DELETE");
   });
+  it("sends the baseline security headers on every response", async () => {
+    const response = await app.inject({ method: "GET", url: "/api/health" });
+    expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    expect(response.headers["referrer-policy"]).toBe("no-referrer");
+    expect(response.headers["cache-control"]).toBe("no-store");
+  });
 });
