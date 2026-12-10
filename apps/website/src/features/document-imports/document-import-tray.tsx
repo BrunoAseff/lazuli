@@ -24,6 +24,8 @@ const completedDismissedAtStorageKey = (userId: string) =>
 
 const failureMessages: Record<string, string> = {
   CONVERTED_DOCUMENT_TOO_LARGE: "O conteúdo convertido excede o limite do editor.",
+  DOCUMENT_TEXT_LIMIT_REACHED:
+    "Sua conta atingiu o limite de texto em documentos. Exclua documentos que não usa mais.",
   IMPORT_CONVERSION_TIMEOUT: "A conversão demorou mais que o permitido.",
   INVALID_TEXT_ENCODING: "O arquivo não contém texto UTF-8 válido.",
   INVALID_DOCX_ARCHIVE: "O arquivo DOCX está corrompido ou incompleto.",

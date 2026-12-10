@@ -15,6 +15,7 @@ import type { Auth } from "../auth/auth.ts";
 import type { AnalyticsService } from "../analytics/analytics-service.ts";
 import { requireSession } from "../auth/require-session.ts";
 import type { Database } from "../database/client.ts";
+import { contentLimitError } from "../commercial/content-limits.ts";
 import { storeStudyImage } from "../documents/document-image-storage.ts";
 import { createRequestRateLimiter } from "../security/request-rate-limiter.ts";
 import { createMutationAuthorizer, sendValidationError } from "../routes/route-helpers.ts";
@@ -131,6 +132,7 @@ export const createQuizRoutes =
         return reply
           .status(404)
           .send({ code: "COLLECTION_NOT_FOUND", message: "Esta coleção não está disponível." });
+      if (result.kind === "limit") return reply.status(403).send(contentLimitError.quizQuestions);
       if (result.kind === "invalid-assets")
         return reply
           .status(400)

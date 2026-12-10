@@ -11,7 +11,10 @@ import type { Auth } from "../auth/auth.ts";
 import type { AnalyticsService } from "../analytics/analytics-service.ts";
 import { requireSession } from "../auth/require-session.ts";
 import { requireTrustedOrigin } from "../auth/require-trusted-origin.ts";
+import { contentLimitError } from "../commercial/content-limits.ts";
 import type { Database } from "../database/client.ts";
+import { createMutationAuthorizer } from "../routes/route-helpers.ts";
+import { createRequestRateLimiter } from "../security/request-rate-limiter.ts";
 import { exportDocumentToMarkdown } from "../document-imports/document-converters.ts";
 import {
   createProjectItem,
@@ -53,9 +56,20 @@ export const createDocumentRoutes = ({
       return { items: items.map(serializeProjectItem) };
     });
 
+    // Per person: creating and moving items, and saving content (autosave runs every 1.5 s of
+    // typing, about 400 saves in ten busy minutes), so neither can be driven in a loop.
+    const authorizeItemChange = createMutationAuthorizer(
+      auth,
+      websiteUrl,
+      createRequestRateLimiter({ limit: 120, windowMs: 10 * 60 * 1_000 }),
+    );
+    const authorizeSave = createMutationAuthorizer(
+      auth,
+      websiteUrl,
+      createRequestRateLimiter({ limit: 600, windowMs: 10 * 60 * 1_000 }),
+    );
     app.post("/api/projects/:projectId/items", async (request, reply) => {
-      if (!requireTrustedOrigin(websiteUrl, request, reply)) return;
-      const session = await requireSession(auth, request, reply);
+      const session = await authorizeItemChange(request, reply);
       if (!session) return;
       const { projectId } = parseDocumentParams(request);
       const input = createProjectItemSchema.safeParse(request.body);
@@ -86,8 +100,7 @@ export const createDocumentRoutes = ({
     });
 
     app.patch("/api/projects/:projectId/items/:itemId", async (request, reply) => {
-      if (!requireTrustedOrigin(websiteUrl, request, reply)) return;
-      const session = await requireSession(auth, request, reply);
+      const session = await authorizeItemChange(request, reply);
       if (!session) return;
       const { projectId, itemId } = parseDocumentParams(request);
       const input = updateProjectItemSchema.safeParse(request.body);
@@ -198,8 +211,7 @@ export const createDocumentRoutes = ({
       "/api/projects/:projectId/documents/:documentId/content",
       { bodyLimit: DOCUMENT_MAX_CONTENT_BYTES },
       async (request, reply) => {
-        if (!requireTrustedOrigin(websiteUrl, request, reply)) return;
-        const session = await requireSession(auth, request, reply);
+        const session = await authorizeSave(request, reply);
         if (!session) return;
         const { projectId, documentId } = parseDocumentParams(request);
         const input = saveDocumentContentSchema.safeParse(request.body);
@@ -227,6 +239,8 @@ export const createDocumentRoutes = ({
             code: "INVALID_DOCUMENT_ASSET",
             message: "Uma imagem não pertence a este documento.",
           });
+        if (result.kind === "text-limit")
+          return reply.status(403).send(contentLimitError.documentText);
         request.log.info(
           {
             documentId: documentId.data,

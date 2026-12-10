@@ -11,6 +11,8 @@ export const DOCUMENT_MESSAGES = {
   deleteError: "Não foi possível excluir o item.",
   saveSuccess: "Documento salvo.",
   saveError: "Não foi possível salvar o documento.",
+  textLimit:
+    "Sua conta atingiu o limite de texto em documentos. Exclua documentos que não usa mais para continuar salvando.",
   revisionConflict:
     "O documento foi alterado em outra sessão. Recarregue a página antes de continuar.",
   imageCleanupRetry: "Uma imagem removida não pôde ser limpa do storage. Tentaremos novamente.",

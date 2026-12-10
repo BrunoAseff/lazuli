@@ -23,6 +23,7 @@ import {
 } from "drizzle-orm";
 
 import type { Database, QueryExecutor, Transaction } from "../database/client.ts";
+import { flashcardsFit } from "../commercial/content-limits.ts";
 import { escapeLikePattern } from "../database/sql-search.ts";
 import { summarizeRichContent } from "../documents/rich-content-summary.ts";
 import { asset, flashcard, flashcardCollection } from "../database/schema/index.ts";
@@ -246,6 +247,7 @@ export const createFlashcard = async (
   db.transaction(async (tx) => {
     const collection = await ownedCollection(tx, userId, collectionId);
     if (!collection || collection.archivedAt) return { kind: "not-found" as const };
+    if (!(await flashcardsFit(tx, userId, 1))) return { kind: "limit" as const };
     const question = summarizeFlashcardContent(input.question);
     const answer = summarizeFlashcardContent(input.answer);
     const assetIds = [...new Set([...question.assetIds, ...answer.assetIds])];
@@ -291,6 +293,7 @@ export const importFlashcards = async (
   db.transaction(async (tx) => {
     const collection = await ownedCollection(tx, userId, collectionId);
     if (!collection || collection.archivedAt) return { kind: "not-found" as const };
+    if (!(await flashcardsFit(tx, userId, input.cards.length))) return { kind: "limit" as const };
     const ids = input.cards.map(({ id }) => id);
     const existing = await tx
       .select({ id: flashcard.id })

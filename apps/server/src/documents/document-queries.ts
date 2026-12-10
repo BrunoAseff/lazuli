@@ -8,6 +8,7 @@ import { and, asc, eq, inArray, isNull, lt, max, sql } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 
 import type { Database, QueryExecutor } from "../database/client.ts";
+import { documentTextFits } from "../commercial/content-limits.ts";
 import { getStorageLimitBytes } from "../commercial/commercial-service.ts";
 import { exceedsCommercialLimit } from "../commercial/commercial-limit-enforcement.ts";
 import {
@@ -279,6 +280,7 @@ export const saveDocumentContent = async (
     const [current] = await tx
       .select({
         content: document.content,
+        contentByteSize: document.contentByteSize,
         revision: document.revision,
         updatedAt: projectItem.updatedAt,
       })
@@ -327,6 +329,12 @@ export const saveDocumentContent = async (
 
     const now = new Date();
     const contentByteSize = Buffer.byteLength(JSON.stringify(input.content));
+    // Shrinking or keeping size never hits the ceiling; only growth is checked.
+    if (
+      contentByteSize > current.contentByteSize &&
+      !(await documentTextFits(tx, userId, documentId, contentByteSize))
+    )
+      return { kind: "text-limit" as const };
     const [saved] = await tx
       .update(document)
       .set({

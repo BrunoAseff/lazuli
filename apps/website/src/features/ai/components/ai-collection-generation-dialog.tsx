@@ -708,7 +708,14 @@ export const AiCollectionGenerationDialog = ({
           toast.success(
             `${studyItemCount(kind, created)} ${studyItemAgreement(kind, created, "adicionad")} à coleção.`,
           );
-        toast.error(getApiErrorMessage(error, "Não foi possível salvar os materiais."));
+        toast.error(
+          getApiErrorMessage(error, "Não foi possível salvar os materiais.", {
+            FLASHCARD_LIMIT_REACHED:
+              "Sua conta atingiu o limite de flashcards. Exclua cards que não usa mais.",
+            QUIZ_QUESTION_LIMIT_REACHED:
+              "Sua conta atingiu o limite de questões. Exclua questões que não usa mais.",
+          }),
+        );
         return;
       }
     }

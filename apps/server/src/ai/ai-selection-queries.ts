@@ -18,6 +18,7 @@ import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 
 import type { Database } from "../database/client.ts";
+import { flashcardsFit, quizQuestionsFit } from "../commercial/content-limits.ts";
 import {
   aiGeneration,
   asset,
@@ -663,6 +664,20 @@ export const approveAiSelectionGeneration = async (
       if (!sharedReference)
         anchoredContent = removeSourceAnchors(anchoredContent, new Set([draft.anchorId])).content;
     }
+    // Generated material is text: an image in an approved item could only be an asset id the
+    // client typed in (another person's, or one attached elsewhere), never checked otherwise.
+    const approvedContents =
+      draft.kind === "flashcard"
+        ? input.flashcards.flatMap((item) => [item.question, item.answer])
+        : input.quizQuestions.map((item) => item.content);
+    if (approvedContents.some((content) => summarizeRichContent(content).assetIds.length))
+      return { kind: "invalid-items" as const };
+    const fits =
+      draft.kind === "flashcard"
+        ? await flashcardsFit(tx, userId, input.flashcards.length)
+        : await quizQuestionsFit(tx, userId, input.quizQuestions.length);
+    if (!fits) return { kind: "limit" as const, material: draft.kind };
+
     const contentByteSize = Buffer.byteLength(JSON.stringify(anchoredContent));
     let revision = ownedDocument.revision;
     if (!isDeepStrictEqual(ownedDocument.content, anchoredContent)) {

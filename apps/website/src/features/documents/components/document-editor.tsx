@@ -573,6 +573,10 @@ export const DocumentEditor = ({
             },
           );
         } else toast.error("Não foi possível importar uma das imagens externas.");
+      } else if (error instanceof ApiError && error.code === "DOCUMENT_TEXT_LIMIT_REACHED") {
+        // Saving again would hit the same ceiling: no retry, the person has to make room.
+        setSaveState("error");
+        toast.error(DOCUMENT_MESSAGES.textLimit);
       } else if (error instanceof ApiError && error.status === 409) {
         setSaveState("conflict");
         setConflictDialogOpen(true);

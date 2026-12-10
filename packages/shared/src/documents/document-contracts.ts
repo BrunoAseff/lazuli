@@ -17,6 +17,13 @@ export const DOCUMENT_IMPORT_RATE_WINDOW_MS = 10 * 60 * 1_000;
 export const DOCUMENT_IMPORT_MAX_MANUAL_RETRIES = 3;
 export const DOCUMENT_IMPORT_MAX_PDF_PAGES = 500;
 export const STORAGE_BASIC_LIMIT_BYTES = 500 * 1024 * 1024;
+/*
+ * Fair-use ceilings on text, apart from the plan's file storage: far above what a student writes
+ * (200 MB is tens of thousands of pages), they only stop an account from filling the database.
+ */
+export const USER_DOCUMENT_TEXT_MAX_BYTES = 200 * 1024 * 1024;
+export const USER_FLASHCARDS_MAX = 20_000;
+export const USER_QUIZ_QUESTIONS_MAX = 20_000;
 
 export const projectItemIdSchema = z.uuid();
 export const projectItemTypeSchema = z.enum(["folder", "document"]);

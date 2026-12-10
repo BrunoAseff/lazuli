@@ -13,6 +13,7 @@ import type { FastifyPluginAsync } from "fastify";
 import type { Auth } from "../auth/auth.ts";
 import { requireSession } from "../auth/require-session.ts";
 import type { Database } from "../database/client.ts";
+import { contentLimitError } from "../commercial/content-limits.ts";
 import { storeStudyImage } from "../documents/document-image-storage.ts";
 import { createRequestRateLimiter } from "../security/request-rate-limiter.ts";
 import {
@@ -141,6 +142,7 @@ export const createFlashcardRoutes = ({
         return reply
           .status(404)
           .send({ code: "COLLECTION_NOT_FOUND", message: "Esta coleção não foi encontrada." });
+      if (result.kind === "limit") return reply.status(403).send(contentLimitError.flashcards);
       if (result.kind === "invalid-assets")
         return reply
           .status(400)
@@ -279,6 +281,7 @@ export const createFlashcardRoutes = ({
           code: "COLLECTION_NOT_FOUND",
           message: "Esta coleção não foi encontrada.",
         });
+      if (result.kind === "limit") return reply.status(403).send(contentLimitError.flashcards);
       if (result.kind === "conflict")
         return reply.status(409).send({
           code: "FLASHCARD_IMPORT_CONFLICT",

@@ -11,6 +11,7 @@ import type { Database } from "../database/client.ts";
 import type { AnalyticsService } from "../analytics/analytics-service.ts";
 import { exceedsCommercialLimit } from "../commercial/commercial-limit-enforcement.ts";
 import { getStorageLimitBytes } from "../commercial/commercial-service.ts";
+import { documentTextFits } from "../commercial/content-limits.ts";
 import { cleanupUnattachedAssets } from "../documents/document-queries.ts";
 import {
   asset,
@@ -181,6 +182,8 @@ const completeImport = async (
       )
     )
       throw new ImportConversionError("PLAN_STORAGE_LIMIT_REACHED", "", false);
+    if (!(await documentTextFits(tx, job.userId, job.documentId, contentByteSize)))
+      throw new ImportConversionError("DOCUMENT_TEXT_LIMIT_REACHED", "", false);
     let parentId = current.parentId;
     if (parentId) {
       const [parent] = await tx
