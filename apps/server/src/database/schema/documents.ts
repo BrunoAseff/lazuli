@@ -115,6 +115,9 @@ export const documentImport = pgTable(
     progressTotal: integer("progress_total"),
     attempts: integer("attempts").default(0).notNull(),
     maxAttempts: integer("max_attempts").default(3).notNull(),
+    // "Tentar de novo" presses, and the last one: retries share the import limits (queries).
+    manualRetries: integer("manual_retries").default(0).notNull(),
+    lastRetriedAt: timestamp("last_retried_at", { withTimezone: true }),
     availableAt: timestamp("available_at", { withTimezone: true }).defaultNow().notNull(),
     leaseOwner: text("lease_owner"),
     leasedUntil: timestamp("leased_until", { withTimezone: true }),

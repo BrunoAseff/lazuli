@@ -1,5 +1,6 @@
 import {
   createDocumentImportSchema,
+  DOCUMENT_IMPORT_MAX_MANUAL_RETRIES,
   DOCUMENT_IMPORT_BINARY_MAX_BYTES,
   documentImportListSchema,
   documentImportSchema,
@@ -61,6 +62,10 @@ const serializeImport = (item: Awaited<ReturnType<typeof getOwnedDocumentImport>
     errorCode: item.errorCode,
     warnings: item.warnings,
     resultDocumentId: item.resultDocumentId,
+    canRetry:
+      item.status === "failed" &&
+      Boolean(item.inputObjectKey) &&
+      item.manualRetries < DOCUMENT_IMPORT_MAX_MANUAL_RETRIES,
     createdAt: item.createdAt.toISOString(),
     updatedAt: item.updatedAt.toISOString(),
     finishedAt: item.finishedAt?.toISOString() ?? null,
@@ -260,8 +265,7 @@ export const createDocumentImportRoutes = ({
     });
 
     app.post("/api/document-imports/:importId/retry", async (request, reply) => {
-      if (!requireTrustedOrigin(websiteUrl, request, reply)) return;
-      const session = await requireSession(auth, request, reply);
+      const session = await authorizeImport(request, reply);
       if (!session) return;
       const params = importIdParamsSchema.safeParse(request.params);
       if (!params.success) return reply.status(400).send({ code: "VALIDATION_ERROR" });
@@ -275,6 +279,21 @@ export const createDocumentImportRoutes = ({
         return reply.status(409).send({
           code: "IMPORT_NOT_RETRYABLE",
           message: "Esta importação não pode ser repetida.",
+        });
+      if (result.kind === "retries-exhausted")
+        return reply.status(409).send({
+          code: "IMPORT_RETRIES_EXHAUSTED",
+          message: "Esta importação já foi repetida várias vezes. Envie o arquivo de novo.",
+        });
+      if (result.kind === "too-many")
+        return reply.status(429).send({
+          code: "TOO_MANY_IMPORTS",
+          message: "Aguarde uma importação em andamento terminar.",
+        });
+      if (result.kind === "rate-limited")
+        return reply.status(429).send({
+          code: "IMPORT_RATE_LIMITED",
+          message: "Muitas importações foram iniciadas recentemente. Aguarde alguns minutos.",
         });
       if (result.kind === "quota")
         return sendCommercialLimitError(

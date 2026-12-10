@@ -13,6 +13,8 @@ export const DOCUMENT_IMPORT_BINARY_MAX_BYTES = 25 * 1024 * 1024;
 export const DOCUMENT_IMPORT_MAX_ACTIVE = 5;
 export const DOCUMENT_IMPORT_RATE_LIMIT = 20;
 export const DOCUMENT_IMPORT_RATE_WINDOW_MS = 10 * 60 * 1_000;
+/** "Tentar de novo" per import: a file that failed three more times will not pass a fourth. */
+export const DOCUMENT_IMPORT_MAX_MANUAL_RETRIES = 3;
 export const DOCUMENT_IMPORT_MAX_PDF_PAGES = 500;
 export const STORAGE_BASIC_LIMIT_BYTES = 500 * 1024 * 1024;
 
@@ -321,6 +323,8 @@ export const documentImportSchema = z.object({
   errorCode: z.string().nullable(),
   warnings: z.array(z.string()),
   resultDocumentId: z.uuid().nullable(),
+  /** A failed import whose file is still kept and that has manual retries left. */
+  canRetry: z.boolean(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   finishedAt: z.iso.datetime().nullable(),

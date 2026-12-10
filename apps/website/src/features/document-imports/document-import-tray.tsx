@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { DocumentDomainIcon } from "@/components/domain-icons.ts";
 import { OverflowTooltip } from "@/components/overflow-tooltip.tsx";
 import { Progress } from "@/components/ui/progress.tsx";
+import { getApiErrorMessage } from "@/lib/api-client.ts";
 import { cn } from "@/lib/utils.ts";
 import {
   abortDocumentImportUpload,
@@ -49,6 +50,14 @@ const statusText = (item: DocumentImport) => {
     return failureMessages[item.errorCode ?? ""] ?? "Não foi possível importar este arquivo.";
   if (item.status === "canceled") return "Importação cancelada";
   return item.warnings.length ? "Concluído com avisos" : "Concluído";
+};
+
+/** Why "Tentar de novo" was refused: it shares the limits of a new import. */
+const retryErrorMessages = {
+  IMPORT_RATE_LIMITED: "Muitas importações em pouco tempo. Aguarde alguns minutos.",
+  IMPORT_RETRIES_EXHAUSTED:
+    "Esta importação já foi repetida várias vezes. Envie o arquivo de novo.",
+  TOO_MANY_IMPORTS: "Aguarde uma importação em andamento terminar.",
 };
 
 export const DocumentImportTray = ({
@@ -181,12 +190,20 @@ export const DocumentImportTray = ({
                     >
                       <CheckIcon aria-hidden="true" className="size-3" strokeWidth={2.4} />
                     </span>
-                  ) : item.status === "failed" ? (
+                  ) : item.status === "failed" && item.canRetry ? (
                     <Button
                       onClick={() =>
                         void retryDocumentImport(item.id)
                           .then(() => client.invalidateQueries({ queryKey: documentImportListKey }))
-                          .catch(() => toast.error("Não foi possível repetir esta importação."))
+                          .catch((error: unknown) =>
+                            toast.error(
+                              getApiErrorMessage(
+                                error,
+                                "Não foi possível repetir esta importação.",
+                                retryErrorMessages,
+                              ),
+                            ),
+                          )
                       }
                       size="sm"
                       variant="outline"

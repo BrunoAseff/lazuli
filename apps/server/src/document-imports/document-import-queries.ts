@@ -1,6 +1,7 @@
 import {
   DOCUMENT_IMPORT_ACTIVE_STATUSES,
   DOCUMENT_IMPORT_MAX_ACTIVE,
+  DOCUMENT_IMPORT_MAX_MANUAL_RETRIES,
   DOCUMENT_IMPORT_RATE_LIMIT,
   DOCUMENT_IMPORT_RATE_WINDOW_MS,
   type CreateDocumentImportInput,
@@ -8,10 +9,40 @@ import {
 } from "@lazuli/shared";
 import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 
-import type { Database } from "../database/client.ts";
+import type { Database, Transaction } from "../database/client.ts";
 import { exceedsCommercialLimit } from "../commercial/commercial-limit-enforcement.ts";
 import { getStorageLimitBytes } from "../commercial/commercial-service.ts";
 import { documentImport, project, projectItem, userStorage } from "../database/schema/index.ts";
+
+/**
+ * The limits a new import and a "Tentar de novo" share, checked under the person's userStorage row
+ * lock: at most DOCUMENT_IMPORT_MAX_ACTIVE waiting or converting (so one person never holds more
+ * than that in the shared queue), and DOCUMENT_IMPORT_RATE_LIMIT starts or retries per window.
+ */
+const importLimitReached = async (tx: Transaction, userId: string) => {
+  const since = new Date(Date.now() - DOCUMENT_IMPORT_RATE_WINDOW_MS);
+  const [recent] = await tx
+    .select({ count: sql<number>`count(*)::int` })
+    .from(documentImport)
+    .where(
+      and(
+        eq(documentImport.userId, userId),
+        or(gte(documentImport.createdAt, since), gte(documentImport.lastRetriedAt, since)),
+      ),
+    );
+  if ((recent?.count ?? 0) >= DOCUMENT_IMPORT_RATE_LIMIT) return "rate-limited" as const;
+  const [active] = await tx
+    .select({ count: sql<number>`count(*)::int` })
+    .from(documentImport)
+    .where(
+      and(
+        eq(documentImport.userId, userId),
+        inArray(documentImport.status, [...DOCUMENT_IMPORT_ACTIVE_STATUSES]),
+      ),
+    );
+  if ((active?.count ?? 0) >= DOCUMENT_IMPORT_MAX_ACTIVE) return "too-many" as const;
+  return null;
+};
 
 export const createDocumentImport = async (
   db: Database,
@@ -65,27 +96,9 @@ export const createDocumentImport = async (
       .from(userStorage)
       .where(eq(userStorage.userId, userId))
       .for("update");
-    const [recent] = await tx
-      .select({ count: sql<number>`count(*)::int` })
-      .from(documentImport)
-      .where(
-        and(
-          eq(documentImport.userId, userId),
-          gte(documentImport.createdAt, new Date(Date.now() - DOCUMENT_IMPORT_RATE_WINDOW_MS)),
-        ),
-      );
-    if ((recent?.count ?? 0) >= DOCUMENT_IMPORT_RATE_LIMIT)
-      return { kind: "rate-limited" as const };
-    const [active] = await tx
-      .select({ count: sql<number>`count(*)::int` })
-      .from(documentImport)
-      .where(
-        and(
-          eq(documentImport.userId, userId),
-          inArray(documentImport.status, [...DOCUMENT_IMPORT_ACTIVE_STATUSES]),
-        ),
-      );
-    if ((active?.count ?? 0) >= DOCUMENT_IMPORT_MAX_ACTIVE) return { kind: "too-many" as const };
+    const limited = await importLimitReached(tx, userId);
+    if (limited === "too-many") return { kind: "too-many" as const };
+    if (limited === "rate-limited") return { kind: "rate-limited" as const };
     const storageLimitBytes = await getStorageLimitBytes(tx, userId);
     if (
       !usage ||
@@ -241,12 +254,17 @@ export const retryDocumentImport = async (
       .limit(1)
       .for("update");
     if (!current || current.status !== "failed" || !current.inputObjectKey) return null;
+    if (current.manualRetries >= DOCUMENT_IMPORT_MAX_MANUAL_RETRIES)
+      return { kind: "retries-exhausted" as const };
     await tx.insert(userStorage).values({ userId }).onConflictDoNothing();
     const [usage] = await tx
       .select()
       .from(userStorage)
       .where(eq(userStorage.userId, userId))
       .for("update");
+    const limited = await importLimitReached(tx, userId);
+    if (limited === "too-many") return { kind: "too-many" as const };
+    if (limited === "rate-limited") return { kind: "rate-limited" as const };
     const storageLimitBytes = await getStorageLimitBytes(tx, userId);
     if (
       !usage ||
@@ -269,6 +287,8 @@ export const retryDocumentImport = async (
         finishedAt: null,
         availableAt: now,
         updatedAt: now,
+        manualRetries: current.manualRetries + 1,
+        lastRetriedAt: now,
       })
       .where(eq(documentImport.id, importId))
       .returning();
