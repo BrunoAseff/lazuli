@@ -288,7 +288,9 @@ const SourceScope = ({
         </>
       ) : (
         <p className="text-xs text-destructive">
-          Documento grande demais e sem seções reconhecidas. Divida-o com títulos antes de gerar.
+          {wordCount(blocks) === 0
+            ? "Documento vazio. Escreva nele antes de gerar."
+            : "Documento grande demais e sem seções reconhecidas. Divida-o com títulos antes de gerar."}
         </p>
       )}
     </div>
