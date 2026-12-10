@@ -11,6 +11,7 @@ import type { Database } from "../database/client.ts";
 import { createMutationAuthorizer, sendValidationError } from "../routes/route-helpers.ts";
 import { createRequestRateLimiter } from "../security/request-rate-limiter.ts";
 
+/** The words of a search, accent-free and lowercase: letters and digits only, at most 20. */
 export const buildSearchTerms = (query: string) =>
   (
     query
@@ -19,8 +20,19 @@ export const buildSearchTerms = (query: string) =>
       .match(/[\p{L}\p{N}]+/gu) ?? []
   )
     .slice(0, 20)
-    .map((term) => `${term.toLowerCase()}:*`)
-    .join(" & ");
+    .map((term) => term.toLowerCase());
+
+/**
+ * The prefix query for those words. `unaccent` runs on each word inside the database and can turn
+ * a letter into punctuation (ʼ becomes an apostrophe, ː a colon, ⑴ "(1)"), so every word is quoted
+ * as a tsquery lexeme after it, never pasted in as syntax: the result is always a valid query.
+ */
+const prefixQuery = (terms: string[]) => sql`to_tsquery('simple', coalesce((
+    select string_agg('''' || replace(public.unaccent(term), '''', '''''') || ''':*', ' & ')
+    from unnest(array[${sql.join(
+      terms.map((term) => sql`${term}`),
+      sql`, `,
+    )}]::text[]) as term), ''))`;
 
 export const searchOwnedContent = async (
   database: Database,
@@ -28,8 +40,8 @@ export const searchOwnedContent = async (
   input: GlobalSearchInput,
 ) => {
   const terms = buildSearchTerms(input.query);
-  if (!terms) return { items: [], hasMore: false };
-  const tsquery = sql`to_tsquery('simple', public.unaccent(${terms}))`;
+  if (!terms.length) return { items: [], hasMore: false };
+  const tsquery = prefixQuery(terms);
   const favorite = (field: SQL) =>
     input.favorites
       ? sql`and exists (select 1 from user_favorite f where f.user_id=${userId} and ${field})`
