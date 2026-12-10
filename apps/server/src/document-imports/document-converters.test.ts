@@ -62,9 +62,13 @@ describe("document import converters", () => {
     ).rejects.toMatchObject({ code: "UNSUPPORTED_FILE_TYPE" });
   });
 
-  it("classifies malformed UTF-8 as a non-retryable input error", async () => {
+  it("classifies binary data sent as text as a non-retryable input error", async () => {
     await expect(
-      convertDocument("text/plain", new Uint8Array([0xc3, 0x28]), async () => undefined),
+      convertDocument(
+        "text/plain",
+        new Uint8Array([0x89, 0x50, 0x00, 0x01, 0x02]),
+        async () => undefined,
+      ),
     ).rejects.toMatchObject({
       code: "INVALID_TEXT_ENCODING",
       name: "ImportConversionError",
@@ -72,15 +76,17 @@ describe("document import converters", () => {
     });
   });
 
-  it("removes an external Markdown image without failing the complete document", async () => {
+  it("keeps an external Markdown image as a link without failing the document", async () => {
     const result = await convertDocument(
       "text/markdown",
       new TextEncoder().encode("Antes\n\n![externa](https://example.com/image.png)\n\nDepois"),
       async () => undefined,
     );
 
+    // The editor only shows uploaded images: an external one stays reachable as a link.
     expect(result.blocks.some((block) => block.type === "image")).toBe(false);
-    expect(result.warnings).toContain("Uma imagem externa não pôde ser importada e foi removida.");
+    expect(JSON.stringify(result.blocks)).toContain('"href":"https://example.com/image.png"');
+    expect(result.warnings).toContain("Imagens de endereços externos foram mantidas como links.");
   });
 
   it("validates the DOCX central directory before handing data to Mammoth", async () => {

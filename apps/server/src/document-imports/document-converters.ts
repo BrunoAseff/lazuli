@@ -13,19 +13,18 @@ import mammoth from "mammoth";
 import sanitizeHtml from "sanitize-html";
 import yauzl from "yauzl";
 
+import {
+  adjustDocxHtml,
+  docxStyleMap,
+  rewriteDocx,
+  transformDocxDocument,
+} from "./docx-preprocessing.ts";
+import { cleanImportedText, normalizeInlineContent } from "./import-content-normalization.ts";
+import { ESCAPED_PIPE, preprocessMarkdown } from "./markdown-preprocessing.ts";
+import { ImportConversionError } from "./import-errors.ts";
 import { convertPdfDocument } from "./pdf-document-converter.ts";
 
-export class ImportConversionError extends Error {
-  constructor(
-    readonly code: string,
-    message = code,
-    readonly retryable = false,
-    options?: ErrorOptions,
-  ) {
-    super(message, options);
-    this.name = "ImportConversionError";
-  }
-}
+export { ImportConversionError };
 
 const editor = ServerBlockNoteEditor.create();
 const DOCX_MAX_ENTRIES = 1_000;
@@ -113,8 +112,68 @@ export const validateDocxArchive = (bytes: Uint8Array) =>
     );
   });
 
-const sanitizeImportedBlocks = (value: unknown, warnings: string[]): unknown => {
-  if (!Array.isArray(value)) return value;
+const EDITOR_BLOCK_TYPES = new Set([
+  "paragraph",
+  "heading",
+  "bulletListItem",
+  "numberedListItem",
+  "checkListItem",
+  "quote",
+  "codeBlock",
+  "divider",
+  "table",
+  "toggleListItem",
+  "image",
+]);
+
+/** Text and links of a block (or of each table cell) in the shape the schema accepts. */
+const normalizeBlockContent = (block: Record<string, unknown>) => {
+  const content = block.content;
+  if (Array.isArray(content))
+    return { ...block, content: normalizeInlineContent(content, block.type === "codeBlock") };
+  if (!content || typeof content !== "object" || !("rows" in content)) return block;
+  const table = content as { rows?: unknown };
+  if (!Array.isArray(table.rows)) return block;
+  return {
+    ...block,
+    content: {
+      ...content,
+      rows: table.rows.map((row: unknown) => {
+        if (!row || typeof row !== "object" || !Array.isArray((row as { cells?: unknown }).cells))
+          return row;
+        return {
+          ...row,
+          cells: (row as { cells: unknown[] }).cells.map((cell) =>
+            Array.isArray(cell)
+              ? normalizeInlineContent(cell)
+              : cell && typeof cell === "object" && "content" in cell
+                ? { ...cell, content: normalizeInlineContent(cell.content) }
+                : cell,
+          ),
+        };
+      }),
+    },
+  };
+};
+
+/**
+ * Nesting deeper than the editor allows (a list indented 40 levels) is flattened at the deepest
+ * level instead of failing the whole import: every item keeps its text and order.
+ */
+const flattenDeepNesting = (blocks: unknown[], depth = 1): unknown[] =>
+  blocks.flatMap((candidate) => {
+    if (!candidate || typeof candidate !== "object") return [candidate];
+    const block = candidate as Record<string, unknown>;
+    if (!Array.isArray(block.children) || !block.children.length) return [block];
+    const children = flattenDeepNesting(block.children, depth + 1);
+    return depth >= DOCUMENT_MAX_DEPTH - 1
+      ? [{ ...block, children: [] }, ...children]
+      : [{ ...block, children }];
+  });
+
+const sanitizeImportedBlocks = (input: unknown, warnings: string[]): unknown => {
+  if (!Array.isArray(input)) return input;
+  const value = flattenDeepNesting(input);
   const result: unknown[] = [];
   const pending: Array<{ source: unknown[]; target: unknown[]; depth: number }> = [
     { source: value, target: result, depth: 1 },
@@ -122,17 +181,25 @@ const sanitizeImportedBlocks = (value: unknown, warnings: string[]): unknown => 
   let blockCount = 0;
   while (pending.length) {
     const current = pending.pop()!;
-    if (current.depth > DOCUMENT_MAX_DEPTH)
-      throw new ImportConversionError("UNSUPPORTED_DOCUMENT_STRUCTURE", "");
     blockCount += current.source.length;
+    // More blocks than the editor holds: the document is too large, not malformed.
     if (blockCount > DOCUMENT_MAX_BLOCKS)
-      throw new ImportConversionError("UNSUPPORTED_DOCUMENT_STRUCTURE", "");
+      throw new ImportConversionError("CONVERTED_DOCUMENT_TOO_LARGE", "");
     for (const candidate of current.source) {
       if (!candidate || typeof candidate !== "object") {
         current.target.push(candidate);
         continue;
       }
-      const block = candidate as Record<string, unknown>;
+      let block = candidate as Record<string, unknown>;
+      // A block the editor has no place for keeps its text as a paragraph (or is dropped if empty).
+      if (typeof block.type !== "string" || !EDITOR_BLOCK_TYPES.has(block.type)) {
+        if (!Array.isArray(block.content) || !block.content.length) {
+          warnings.push("Alguns elementos sem equivalente no editor foram removidos.");
+          continue;
+        }
+        block = { ...block, type: "paragraph", props: {} };
+      }
+      block = normalizeBlockContent(block);
       if (block.type === "image") {
         const props = block.props;
         const url =
@@ -179,6 +246,128 @@ const paragraph = (text: string): DocumentBlock => ({
   children: [],
 });
 
+const decode = (encoding: string, bytes: Uint8Array) =>
+  new TextDecoder(encoding, { fatal: true }).decode(bytes);
+
+/**
+ * Text files as people actually save them: UTF-8 (with or without BOM), UTF-16 from Windows
+ * Notepad (always with a BOM), and Windows-1252/Latin-1 from older editors, which is how "ação"
+ * arrives from many Brazilian machines. Anything with NUL bytes or full of control characters is
+ * not text, whatever its extension says.
+ */
+export const decodeImportedText = (bytes: Uint8Array) => {
+  let text: string;
+  try {
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) text = decode("utf-16le", bytes);
+    else if (bytes[0] === 0xfe && bytes[1] === 0xff) text = decode("utf-16be", bytes);
+    else {
+      try {
+        text = decode("utf-8", bytes);
+      } catch {
+        text = decode("windows-1252", bytes);
+      }
+    }
+  } catch (error) {
+    throw new ImportConversionError(
+      "INVALID_TEXT_ENCODING",
+      "O arquivo não contém texto válido.",
+      false,
+      { cause: error },
+    );
+  }
+  let controls = 0;
+  for (const character of text) {
+    const code = character.charCodeAt(0);
+    if (code === 0) controls = Number.POSITIVE_INFINITY;
+    // Tab, line breaks, form feed and ESC (colored terminal logs) are normal in text files.
+    else if (code < 32 && ![9, 10, 11, 12, 13, 27].includes(code)) controls += 1;
+  }
+  if (controls > Math.max(8, text.length * 0.05))
+    throw new ImportConversionError("INVALID_TEXT_ENCODING", "O arquivo não contém texto válido.");
+  return text;
+};
+
+/**
+ * After BlockNote's Markdown parser: escaped table pipes come back, and a soft line break keeps
+ * the break without the indentation the parser leaves after it ("linha\n segunda").
+ */
+const tidyMarkdownText = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(tidyMarkdownText);
+  if (!value || typeof value !== "object") return value;
+  const record = value as Record<string, unknown>;
+  if (record.type === "codeBlock") return record;
+  const result: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(record))
+    result[key] =
+      key === "text" && typeof child === "string"
+        ? child.replaceAll(ESCAPED_PIPE, "|").replace(/ *\n[ \t]+/g, "\n")
+        : tidyMarkdownText(child);
+  return result;
+};
+
+const LIST_LINE = /^(\s*)(?:([-*+•–])|(\d{1,3})[.)])\s+(.*)$/u;
+
+/**
+ * Plain text is taken as written: no Markdown, so "__init__", "2 * 3 * 4", "# comentário" and
+ * "<tag>" stay as typed. Blank lines separate paragraphs, line breaks inside one are kept, and
+ * lines starting with a list marker ("-", "*", "•", "1.", "1)") become list items, nested by
+ * indentation.
+ */
+export const plainTextToBlocks = (text: string): DocumentBlock[] => {
+  const blocks: DocumentBlock[] = [];
+  const listStack: Array<{ block: DocumentBlock; indent: number }> = [];
+  let paragraphLines: string[] = [];
+  let last: DocumentBlock | null = null;
+  const flushParagraph = () => {
+    if (!paragraphLines.length) return;
+    blocks.push(paragraph(paragraphLines.join("\n")));
+    paragraphLines = [];
+  };
+  const appendLine = (block: DocumentBlock, line: string) => {
+    const content = block.content as Array<{ type: "text"; text: string; styles: object }>;
+    const tail = content.at(-1);
+    if (tail) tail.text += `\n${line}`;
+    else content.push({ type: "text", text: line, styles: {} });
+  };
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.trimEnd();
+    if (!line.trim()) {
+      flushParagraph();
+      listStack.length = 0;
+      last = null;
+      continue;
+    }
+    const list = LIST_LINE.exec(line);
+    if (list) {
+      flushParagraph();
+      const indent = list[1]!.replace(/\t/g, "    ").length;
+      const item: DocumentBlock = {
+        id: crypto.randomUUID(),
+        type: list[2] ? "bulletListItem" : "numberedListItem",
+        props: {},
+        content: [{ type: "text", text: list[4]!, styles: {} }],
+        children: [],
+      };
+      while (listStack.length && listStack.at(-1)!.indent >= indent) listStack.pop();
+      const parent = listStack.at(-1)?.block;
+      if (parent && listStack.length < 3) parent.children!.push(item);
+      else blocks.push(item);
+      listStack.push({ block: item, indent });
+      last = item;
+      continue;
+    }
+    // A line right under a list item continues that item; anywhere else it belongs to a paragraph.
+    if (last && !paragraphLines.length && /^\s/.test(line)) appendLine(last, line.trim());
+    else {
+      listStack.length = 0;
+      last = null;
+      paragraphLines.push(line);
+    }
+  }
+  flushParagraph();
+  return blocks;
+};
+
 type ConversionProgress = (current: number, total: number) => Promise<void>;
 
 export const convertDocument = async (
@@ -188,19 +377,15 @@ export const convertDocument = async (
 ) => {
   const warnings: string[] = [];
   if (mimeType === "text/markdown" || mimeType === "text/plain") {
-    let text: string;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch (error) {
-      throw new ImportConversionError(
-        "INVALID_TEXT_ENCODING",
-        "O arquivo não contém texto UTF-8 válido.",
-        false,
-        { cause: error },
-      );
-    }
+    const text = cleanImportedText(decodeImportedText(bytes));
     await onProgress(1, 1);
-    const blocks = await editor.tryParseMarkdownToBlocks(text);
+    let blocks: unknown;
+    if (mimeType === "text/plain") blocks = plainTextToBlocks(text);
+    else {
+      const prepared = preprocessMarkdown(text);
+      warnings.push(...prepared.warnings);
+      blocks = tidyMarkdownText(await editor.tryParseMarkdownToBlocks(prepared.markdown));
+    }
     return {
       blocks: validateBlocks(blocks, warnings),
       warnings: [...new Set(warnings)],
@@ -211,12 +396,15 @@ export const convertDocument = async (
   if (mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
     await onProgress(0, 1);
     await validateDocxArchive(bytes);
+    const docx = await rewriteDocx(bytes);
     const assets: Array<{ id: string; mimeType: string; bytes: Uint8Array }> = [];
     let embeddedImageBytes = 0;
     const result = await mammoth.convertToHtml(
-      { buffer: Buffer.from(bytes) },
+      { buffer: docx.buffer },
       {
         externalFileAccess: false,
+        styleMap: docxStyleMap,
+        transformDocument: transformDocxDocument(docx.roles),
         ignoreEmptyParagraphs: false,
         convertImage: mammoth.images.imgElement(async (image) => {
           const buffer = await image.read();
@@ -237,9 +425,10 @@ export const convertDocument = async (
         }),
       },
     );
-    if (result.messages.length)
+    // Unknown styles fall back to plain paragraphs and lose nothing; an ignored element does.
+    if (result.messages.some((message) => /unrecognised element/i.test(message.message)))
       warnings.push("Alguns elementos do DOCX foram simplificados durante a conversão.");
-    const html = sanitizeHtml(result.value, {
+    const html = sanitizeHtml(adjustDocxHtml(result.value), {
       allowedTags: [
         "p",
         "br",
@@ -262,6 +451,7 @@ export const convertDocument = async (
         "pre",
         "code",
         "a",
+        "span",
         "img",
         "table",
         "thead",
@@ -274,11 +464,23 @@ export const convertDocument = async (
       allowedAttributes: {
         a: ["href"],
         img: ["src", "alt"],
+        span: ["data-style-type", "data-value"],
         th: ["colspan", "rowspan"],
         td: ["colspan", "rowspan"],
       },
       allowedSchemes: ["http", "https", "mailto"],
+      allowedClasses: {},
       exclusiveFilter: ({ attribs, tag }) => tag === "img" && !attribs.src,
+      // Only the editor's background colors pass as span styles.
+      transformTags: {
+        span: (tagName, attribs) =>
+          attribs["data-style-type"] === "backgroundColor" &&
+          /^(?:gray|brown|red|orange|yellow|green|blue|purple|pink)$/.test(
+            attribs["data-value"] ?? "",
+          )
+            ? { tagName, attribs }
+            : { tagName, attribs: {} },
+      },
     });
     await onProgress(1, 1);
     const blocks = await editor.tryParseHTMLToBlocks(html);

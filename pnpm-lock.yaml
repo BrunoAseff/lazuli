@@ -299,6 +299,9 @@ importers:
       file-type:
         specifier: 'catalog:'
         version: 22.0.2
+      jszip:
+        specifier: 'catalog:'
+        version: 3.10.1
       mammoth:
         specifier: 'catalog:'
         version: 1.13.1
@@ -366,9 +369,6 @@ importers:
       drizzle-kit:
         specifier: 'catalog:'
         version: 0.31.10
-      jszip:
-        specifier: 'catalog:'
-        version: 3.10.1
       pino-pretty:
         specifier: 'catalog:'
         version: 13.1.3
