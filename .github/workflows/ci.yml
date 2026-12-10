@@ -32,4 +32,8 @@ jobs:
       - run: pnpm exec vp check
       - run: pnpm exec vp test
       - run: pnpm exec vp run -r build
+        env:
+          # The website build writes its CSP from the API origin and refuses to build without one
+          # (a deploy missing it would block every API call). CI only checks that it builds.
+          VITE_API_URL: https://api.lazuli.invalid
       - run: docker build --tag lazuli-server:ci .
