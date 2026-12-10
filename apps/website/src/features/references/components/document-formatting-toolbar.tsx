@@ -537,7 +537,7 @@ export const createDocumentFormattingToolbar = (
               <components.FormattingToolbar.Button
                 icon={<Link2Icon className="size-4" />}
                 label="Conectar a flashcard ou questão"
-                mainTooltip="Conectar este trecho a um flashcard ou questão que já existe"
+                mainTooltip="Conectar a flashcard ou questão existente"
                 onClick={link}
               />
             </span>
