@@ -250,6 +250,27 @@ const decode = (encoding: string, bytes: Uint8Array) =>
   new TextDecoder(encoding, { fatal: true }).decode(bytes);
 
 /**
+ * Windows-1252 differs from Latin-1 only in 0x80–0x9F (curly quotes, dashes, €, …). Decoded here
+ * from the table: some Node versions' TextDecoder treat the label as Latin-1 and turn those bytes
+ * into invisible control characters. Unassigned bytes keep their Latin-1 code point, as WHATWG does.
+ */
+const WINDOWS_1252_HIGH = [
+  0x20ac, 0x81, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039, 0x152,
+  0x8d, 0x17d, 0x8f, 0x90, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x2dc, 0x2122,
+  0x161, 0x203a, 0x153, 0x9d, 0x17e, 0x178,
+];
+const decodeWindows1252 = (bytes: Uint8Array) => {
+  let text = "";
+  for (let start = 0; start < bytes.length; start += 8_192) {
+    const chunk = Array.from(bytes.subarray(start, start + 8_192), (byte) =>
+      byte >= 0x80 && byte <= 0x9f ? WINDOWS_1252_HIGH[byte - 0x80]! : byte,
+    );
+    text += String.fromCharCode(...chunk);
+  }
+  return text;
+};
+
+/**
  * Text files as people actually save them: UTF-8 (with or without BOM), UTF-16 from Windows
  * Notepad (always with a BOM), and Windows-1252/Latin-1 from older editors, which is how "ação"
  * arrives from many Brazilian machines. Anything with NUL bytes or full of control characters is
@@ -264,7 +285,7 @@ export const decodeImportedText = (bytes: Uint8Array) => {
       try {
         text = decode("utf-8", bytes);
       } catch {
-        text = decode("windows-1252", bytes);
+        text = decodeWindows1252(bytes);
       }
     }
   } catch (error) {
