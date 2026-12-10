@@ -105,14 +105,16 @@ const dayStart = (date: string, timeZone: string) =>
   sql`(${date}::date::timestamp at time zone ${timeZone})`;
 
 /*
- * When a practice counted for the goal: when it ended, or at its GOAL_PRACTICE_ANSWERS-th answer
- * if it stopped before the end. Written over the aliases `s` (flashcard_practice_session) and `a`
- * (quiz_attempt).
+ * When a practice counted for the goal: when it ended with at least one answer, or at its
+ * GOAL_PRACTICE_ANSWERS-th answer if it stopped before the end. Written over the aliases `s`
+ * (flashcard_practice_session) and `a` (quiz_attempt).
  */
 const flashcardCountedAt = sql`case when s.status = 'completed' and s.reviewed_cards > 0 then s.finished_at
   else (select fr.reviewed_at from flashcard_review fr where fr.session_id = s.id
     order by fr.reviewed_at, fr.id offset ${GOAL_PRACTICE_ANSWERS - 1} limit 1) end`;
-const quizCountedAt = sql`case when a.status = 'completed' then a.completed_at
+const quizCountedAt = sql`case when a.status = 'completed' and exists (
+    select 1 from quiz_attempt_item i where i.attempt_id = a.id and i.answered_at is not null)
+  then a.completed_at
   else (select i.answered_at from quiz_attempt_item i
     where i.attempt_id = a.id and i.answered_at is not null
     order by i.answered_at, i.id offset ${GOAL_PRACTICE_ANSWERS - 1} limit 1) end`;
@@ -180,13 +182,21 @@ const readAvailability = async (
   return [...rows];
 };
 
+/**
+ * A review that makes a flashcard mastered for good: a long interval, earned at least a day after
+ * an earlier review. A single "Fácil" on a card just created (at low retention) can schedule it
+ * three weeks out, which would let an import of cards rated once fill the stone in minutes.
+ */
+const everMasteredReview = (alias: string) =>
+  sql`(${sql.raw(alias)}.scheduled_days >= ${MASTERED_FLASHCARD_DAYS} and ${sql.raw(alias)}.elapsed_days >= 1)`;
+
 /** Items that ever became mastered: the stone's count, which forgetting does not lower. */
 const readEverMastered = async (database: Database, userId: string, timeZone: string) => {
   const [row] = await database.execute<{ flashcards: number; questions: number }>(sql`
     select
       (select count(distinct fr.flashcard_id) from flashcard_review fr
         join flashcard_practice_session s on s.id = fr.session_id and s.user_id = ${userId}
-        where fr.scheduled_days >= ${MASTERED_FLASHCARD_DAYS})::int as flashcards,
+        where ${everMasteredReview("fr")})::int as flashcards,
       (select count(*) from (
         select i.question_id from quiz_attempt_item i
         join quiz_attempt a on a.id = i.attempt_id and a.user_id = ${userId}
@@ -368,10 +378,10 @@ export const getStoneContribution = async (
             (select count(*) from (
               select distinct on (fr.flashcard_id) fr.flashcard_id, fr.session_id
               from flashcard_review fr
-              where fr.scheduled_days >= ${MASTERED_FLASHCARD_DAYS}
+              where ${everMasteredReview("fr")}
                 and fr.flashcard_id in (
-                  select flashcard_id from flashcard_review
-                  where session_id = s.id and scheduled_days >= ${MASTERED_FLASHCARD_DAYS})
+                  select r.flashcard_id from flashcard_review r
+                  where r.session_id = s.id and ${everMasteredReview("r")})
               order by fr.flashcard_id, fr.reviewed_at, fr.id
             ) first where first.session_id = s.id)::int as gained
           from flashcard_practice_session s
