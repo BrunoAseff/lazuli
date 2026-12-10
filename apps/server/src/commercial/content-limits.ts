@@ -14,7 +14,12 @@ import type { QueryExecutor } from "../database/client.ts";
  * concurrent saves cannot each see room and all go over.
  */
 
-const lockContent = (tx: QueryExecutor, userId: string) =>
+/**
+ * The per-person content lock. A transaction that will also lock a document row takes this first:
+ * a save takes it before writing its document, so locking a document first and this second could
+ * wait on each other.
+ */
+export const lockContent = (tx: QueryExecutor, userId: string) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`content-limit:${userId}`}))`);
 
 /**
@@ -35,6 +40,26 @@ export const documentTextFits = async (
     join project p on p.id = i.project_id
     where p.user_id = ${userId} and p.quota_exempt = false and d.id <> ${documentId}`);
   return Number(row?.total ?? 0) + nextBytes <= USER_DOCUMENT_TEXT_MAX_BYTES;
+};
+
+/**
+ * Whether the person's documents may grow by `growthBytes` in all (an approval adding anchors to
+ * several documents at once). Exempt projects are not counted, as above.
+ */
+export const documentGrowthFits = async (
+  tx: QueryExecutor,
+  userId: string,
+  growthBytes: number,
+) => {
+  if (growthBytes <= 0) return true;
+  await lockContent(tx, userId);
+  const [row] = await tx.execute<{ total: string | number }>(sql`
+    select coalesce(sum(d.content_byte_size), 0) as total
+    from document d
+    join project_item i on i.id = d.id
+    join project p on p.id = i.project_id
+    where p.user_id = ${userId} and p.quota_exempt = false`);
+  return Number(row?.total ?? 0) + growthBytes <= USER_DOCUMENT_TEXT_MAX_BYTES;
 };
 
 /** Whether `adding` more flashcards fit under the person's ceiling. */

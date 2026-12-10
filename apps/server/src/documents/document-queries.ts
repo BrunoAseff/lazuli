@@ -312,6 +312,15 @@ export const saveDocumentContent = async (
     if (current.revision !== input.expectedRevision)
       return { kind: "conflict" as const, revision: current.revision };
 
+    // Checked before images are attached: a refused save must leave them as they were. Shrinking
+    // or keeping size never hits the ceiling; only growth is checked.
+    const contentByteSize = Buffer.byteLength(JSON.stringify(input.content));
+    if (
+      contentByteSize > current.contentByteSize &&
+      !(await documentTextFits(tx, userId, documentId, contentByteSize))
+    )
+      return { kind: "text-limit" as const };
+
     const referencedAssetIds = collectReferencedAssetIds(input.content);
     if (referencedAssetIds.length) {
       const ownedAssets = await tx
@@ -341,13 +350,6 @@ export const saveDocumentContent = async (
       };
 
     const now = new Date();
-    const contentByteSize = Buffer.byteLength(JSON.stringify(input.content));
-    // Shrinking or keeping size never hits the ceiling; only growth is checked.
-    if (
-      contentByteSize > current.contentByteSize &&
-      !(await documentTextFits(tx, userId, documentId, contentByteSize))
-    )
-      return { kind: "text-limit" as const };
     const [saved] = await tx
       .update(document)
       .set({

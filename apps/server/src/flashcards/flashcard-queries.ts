@@ -247,7 +247,13 @@ export const createFlashcard = async (
   db.transaction(async (tx) => {
     const collection = await ownedCollection(tx, userId, collectionId);
     if (!collection || collection.archivedAt) return { kind: "not-found" as const };
-    if (!(await flashcardsFit(tx, userId, 1))) return { kind: "limit" as const };
+    // A retry of a card already saved is answered below, even at the ceiling.
+    const [already] = await tx
+      .select({ id: flashcard.id })
+      .from(flashcard)
+      .where(eq(flashcard.id, input.id))
+      .limit(1);
+    if (!already && !(await flashcardsFit(tx, userId, 1))) return { kind: "limit" as const };
     const question = summarizeFlashcardContent(input.question);
     const answer = summarizeFlashcardContent(input.answer);
     const assetIds = [...new Set([...question.assetIds, ...answer.assetIds])];

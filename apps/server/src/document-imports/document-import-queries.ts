@@ -12,24 +12,26 @@ import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-o
 import type { Database, Transaction } from "../database/client.ts";
 import { exceedsCommercialLimit } from "../commercial/commercial-limit-enforcement.ts";
 import { getStorageLimitBytes } from "../commercial/commercial-service.ts";
-import { documentImport, project, projectItem, userStorage } from "../database/schema/index.ts";
+import {
+  documentImport,
+  documentImportStart,
+  project,
+  projectItem,
+  userStorage,
+} from "../database/schema/index.ts";
 
 /**
  * The limits a new import and a "Tentar de novo" share, checked under the person's userStorage row
  * lock: at most DOCUMENT_IMPORT_MAX_ACTIVE waiting or converting (so one person never holds more
- * than that in the shared queue), and DOCUMENT_IMPORT_RATE_LIMIT starts or retries per window.
+ * than that in the shared queue), and DOCUMENT_IMPORT_RATE_LIMIT starts or retries per window,
+ * each press counted (documentImportStart).
  */
 const importLimitReached = async (tx: Transaction, userId: string) => {
   const since = new Date(Date.now() - DOCUMENT_IMPORT_RATE_WINDOW_MS);
   const [recent] = await tx
     .select({ count: sql<number>`count(*)::int` })
-    .from(documentImport)
-    .where(
-      and(
-        eq(documentImport.userId, userId),
-        or(gte(documentImport.createdAt, since), gte(documentImport.lastRetriedAt, since)),
-      ),
-    );
+    .from(documentImportStart)
+    .where(and(eq(documentImportStart.userId, userId), gte(documentImportStart.startedAt, since)));
   if ((recent?.count ?? 0) >= DOCUMENT_IMPORT_RATE_LIMIT) return "rate-limited" as const;
   const [active] = await tx
     .select({ count: sql<number>`count(*)::int` })
@@ -42,6 +44,19 @@ const importLimitReached = async (tx: Transaction, userId: string) => {
     );
   if ((active?.count ?? 0) >= DOCUMENT_IMPORT_MAX_ACTIVE) return "too-many" as const;
   return null;
+};
+
+/** Counts one accepted start or retry, and drops the person's starts the window no longer sees. */
+const recordImportStart = async (tx: Transaction, userId: string, now: Date) => {
+  await tx
+    .delete(documentImportStart)
+    .where(
+      and(
+        eq(documentImportStart.userId, userId),
+        lt(documentImportStart.startedAt, new Date(now.getTime() - DOCUMENT_IMPORT_RATE_WINDOW_MS)),
+      ),
+    );
+  await tx.insert(documentImportStart).values({ userId, startedAt: now });
 };
 
 export const createDocumentImport = async (
@@ -130,6 +145,7 @@ export const createDocumentImport = async (
         updatedAt: new Date(),
       })
       .where(eq(userStorage.userId, userId));
+    await recordImportStart(tx, userId, new Date());
     return { kind: "created" as const, item: created! };
   });
 
@@ -296,6 +312,7 @@ export const retryDocumentImport = async (
       .update(userStorage)
       .set({ reservedBytes: sql`${userStorage.reservedBytes} + ${current.inputByteSize}` })
       .where(eq(userStorage.userId, userId));
+    await recordImportStart(tx, userId, now);
     return { kind: "queued" as const, item: updated! };
   });
 

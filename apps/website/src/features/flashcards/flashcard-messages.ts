@@ -31,5 +31,14 @@ const messages: Record<string, string> = {
   FLASHCARD_IMPORT_CONFLICT: "Não foi possível concluir esta importação. Tente novamente.",
 };
 
-export const getFlashcardCollectionErrorMessage = (error: unknown, fallback: string) =>
-  getApiErrorMessage(error, fallback, messages);
+export const getFlashcardCollectionErrorMessage = (
+  error: unknown,
+  fallback: string,
+  overrides: Record<string, string> = {},
+) => getApiErrorMessage(error, fallback, { ...messages, ...overrides });
+
+/** An import is refused whole when it does not fit: a smaller one may still go in. */
+export const flashcardImportMessages = {
+  FLASHCARD_LIMIT_REACHED:
+    "Esta importação passa do limite de flashcards da conta. Importe menos cards ou exclua os que não usa mais.",
+};

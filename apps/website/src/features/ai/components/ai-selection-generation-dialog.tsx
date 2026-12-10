@@ -61,6 +61,8 @@ const generationMessages = {
     "Sua conta atingiu o limite de flashcards. Exclua cards que não usa mais.",
   QUIZ_QUESTION_LIMIT_REACHED:
     "Sua conta atingiu o limite de questões. Exclua questões que não usa mais.",
+  DOCUMENT_TEXT_LIMIT_REACHED:
+    "Sua conta atingiu o limite de texto em documentos. Exclua documentos que não usa mais.",
   AI_INPUT_TOO_LARGE:
     "Este documento é grande demais para uma única geração. Selecione um trecho menor.",
   AI_INSUFFICIENT_CREDITS: "Você não possui créditos suficientes para esta geração.",

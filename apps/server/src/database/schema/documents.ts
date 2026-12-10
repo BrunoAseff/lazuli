@@ -92,6 +92,24 @@ export const userStorage = pgTable("user_storage", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+/**
+ * One row per import started or retried: the import rate limit counts these, so a retried import
+ * counts once per press, not once in all.
+ */
+export const documentImportStart = pgTable(
+  "document_import_start",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("document_import_start_user_idx").on(table.userId, table.startedAt)],
+);
+
 export const documentImport = pgTable(
   "document_import",
   {
@@ -115,7 +133,7 @@ export const documentImport = pgTable(
     progressTotal: integer("progress_total"),
     attempts: integer("attempts").default(0).notNull(),
     maxAttempts: integer("max_attempts").default(3).notNull(),
-    // "Tentar de novo" presses, and the last one: retries share the import limits (queries).
+    // "Tentar de novo" presses, and the last one (each press is also a documentImportStart).
     manualRetries: integer("manual_retries").default(0).notNull(),
     lastRetriedAt: timestamp("last_retried_at", { withTimezone: true }),
     availableAt: timestamp("available_at", { withTimezone: true }).defaultNow().notNull(),

@@ -46,4 +46,14 @@ describe("error serializer", () => {
     expect(text).toContain("where email = $1");
     expect(text).toContain("params: [redacted]");
   });
+
+  it("drops parameters that span several lines from the stack", () => {
+    const error = new Error(
+      "Failed query: update document set content = $1\nparams: first line,\nsegredo do documento",
+    );
+    const serialized = serializeError(error) as { stack: string };
+    expect(serialized.stack).not.toContain("segredo do documento");
+    expect(serialized.stack).toContain("params: [redacted]");
+    expect(serialized.stack).toMatch(/\n\s+at /);
+  });
 });

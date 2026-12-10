@@ -17,7 +17,8 @@ export const serializeError = (error: unknown): unknown => {
     if (typeof rest.message === "string")
       rest.message = rest.message.replace(/\nparams: [\s\S]*$/, "\nparams: [redacted]");
     if (typeof rest.stack === "string")
-      rest.stack = rest.stack.replace(/\nparams: [^\n]*/, "\nparams: [redacted]");
+      // Parameters may span lines (document text): everything up to the first stack frame goes.
+      rest.stack = rest.stack.replace(/\nparams: [\s\S]*?(?=\n\s+at |$)/, "\nparams: [redacted]");
     return cause && typeof cause === "object"
       ? { ...rest, cause: clean(cause as Record<string, unknown>) }
       : rest;

@@ -217,11 +217,15 @@ const readCurrentMastery = async (database: Database, userId: string, timeZone: 
     projectId: string | null;
     title: string | null;
     mastered: number;
+    credited: number;
     total: number;
   }>(sql`
     with items as (
       select 'flashcards' as kind, c.project_id,
-        ${flashcardMasteredAs("f")} as mastered
+        ${flashcardMasteredAs("f")} as mastered,
+        exists (select 1 from flashcard_review fr
+          join flashcard_practice_session s on s.id = fr.session_id and s.user_id = ${userId}
+          where fr.flashcard_id = f.id and ${everMasteredReview("fr")}) as credited
       from flashcard f
       join flashcard_collection c
         on c.id = f.collection_id and c.user_id = ${userId} and c.archived_at is null
@@ -238,14 +242,21 @@ const readCurrentMastery = async (database: Database, userId: string, timeZone: 
           join quiz_attempt a on a.id = i.attempt_id and a.user_id = ${userId}
           where i.question_id = q.id and i.answered_at is not null
           order by i.answered_at desc limit 1
-        ), false) as mastered
+        ), false) as mastered,
+        coalesce((
+          select count(distinct (i.answered_at at time zone ${timeZone})::date)
+          from quiz_attempt_item i
+          join quiz_attempt a on a.id = i.attempt_id and a.user_id = ${userId}
+          where i.question_id = q.id and i.is_correct
+        ) >= ${MASTERED_QUESTION_DAYS}, false) as credited
       from quiz_question q
       join quiz_collection c
         on c.id = q.collection_id and c.user_id = ${userId} and c.archived_at is null
       where q.archived_at is null
     )
     select items.kind, items.project_id as "projectId", p.title,
-      (count(*) filter (where items.mastered))::int as mastered, count(*)::int as total
+      (count(*) filter (where items.mastered))::int as mastered,
+      (count(*) filter (where items.credited))::int as credited, count(*)::int as total
     from items left join project p on p.id = items.project_id
     group by items.kind, items.project_id, p.title
     order by p.title nulls last`);
@@ -292,9 +303,10 @@ export const getStone = async (
   const week = history.slice(-7);
   const { dull, kept, planned } = weekShine(week);
   const level = Math.max(1, ...levels.map((item) => item.level));
+  // Items that can still raise the stone: those that never earned it, mastered right now or not.
   const totals = current.reduce(
-    (sum, row) => ({ mastered: sum.mastered + row.mastered, total: sum.total + row.total }),
-    { mastered: 0, total: 0 },
+    (sum, row) => ({ credited: sum.credited + row.credited, total: sum.total + row.total }),
+    { credited: 0, total: 0 },
   );
   // Nothing at all to practice for the goal: it waits for material instead of counting days.
   const paused = !current.some((row) => row.total > 0 && counts(goal, row.kind));
@@ -315,7 +327,7 @@ export const getStone = async (
   return {
     level,
     mastered: everMastered,
-    notMastered: totals.total - totals.mastered,
+    notMastered: totals.total - totals.credited,
     paused,
     dull,
     keptDays: kept,

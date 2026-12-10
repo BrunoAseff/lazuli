@@ -1,9 +1,13 @@
 import {
   aiMaterialImprovementDraftSchema,
+  flashcardContentSchema,
+  quizOptionInputSchema,
+  quizQuestionContentSchema,
   type ApplyAiMaterialImprovementInput,
   type CreateAiMaterialImprovementInput,
 } from "@lazuli/shared";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, asc, eq, inArray, or } from "drizzle-orm";
+import { isDeepStrictEqual } from "node:util";
 
 import type { Database } from "../database/client.ts";
 import {
@@ -131,7 +135,8 @@ export const applyAiMaterialImprovement = async (
     if (draft.kind !== input.kind) return { kind: "invalid" as const };
 
     // The material as it is now, still the person's and unchanged since the improvement was asked
-    // for: applying over a newer edit (another tab, a later save) would silently discard it.
+    // for: applying over a newer edit (another tab, a later save) would silently discard it. Its
+    // content is compared, not updatedAt, which a practice review also moves.
     const ownedCollections =
       draft.kind === "flashcard"
         ? tx
@@ -142,33 +147,56 @@ export const applyAiMaterialImprovement = async (
             .select({ id: quizCollection.id })
             .from(quizCollection)
             .where(eq(quizCollection.userId, userId));
-    const [current] =
-      draft.kind === "flashcard"
-        ? await tx
-            .select({ updatedAt: flashcard.updatedAt })
-            .from(flashcard)
-            .where(
-              and(
-                eq(flashcard.id, draft.materialId),
-                eq(flashcard.collectionId, draft.collectionId),
-                inArray(flashcard.collectionId, ownedCollections),
-              ),
-            )
-            .for("update")
-        : await tx
-            .select({ updatedAt: quizQuestion.updatedAt })
-            .from(quizQuestion)
-            .where(
-              and(
-                eq(quizQuestion.id, draft.materialId),
-                eq(quizQuestion.collectionId, draft.collectionId),
-                inArray(quizQuestion.collectionId, ownedCollections),
-              ),
-            )
-            .for("update");
-    if (!current) return { kind: "not-found" as const };
-    if (current.updatedAt.toISOString() !== new Date(input.expectedUpdatedAt).toISOString())
-      return { kind: "changed" as const };
+    const same = (
+      schema: { safeParse: (value: unknown) => { data?: unknown } },
+      a: unknown,
+      b: unknown,
+    ) => {
+      const left = schema.safeParse(a).data;
+      return left !== undefined && isDeepStrictEqual(left, schema.safeParse(b).data);
+    };
+    if (draft.kind === "flashcard") {
+      const [current] = await tx
+        .select({ answer: flashcard.answer, question: flashcard.question })
+        .from(flashcard)
+        .where(
+          and(
+            eq(flashcard.id, draft.materialId),
+            eq(flashcard.collectionId, draft.collectionId),
+            inArray(flashcard.collectionId, ownedCollections),
+          ),
+        )
+        .for("update");
+      if (!current) return { kind: "not-found" as const };
+      if (
+        !same(flashcardContentSchema, current.question, draft.current.question) ||
+        !same(flashcardContentSchema, current.answer, draft.current.answer)
+      )
+        return { kind: "changed" as const };
+    } else {
+      const [current] = await tx
+        .select({ content: quizQuestion.content })
+        .from(quizQuestion)
+        .where(
+          and(
+            eq(quizQuestion.id, draft.materialId),
+            eq(quizQuestion.collectionId, draft.collectionId),
+            inArray(quizQuestion.collectionId, ownedCollections),
+          ),
+        )
+        .for("update");
+      if (!current) return { kind: "not-found" as const };
+      const options = await tx
+        .select({ id: quizOption.id, isCorrect: quizOption.isCorrect, text: quizOption.text })
+        .from(quizOption)
+        .where(eq(quizOption.questionId, draft.materialId))
+        .orderBy(asc(quizOption.position), asc(quizOption.id));
+      if (
+        !same(quizQuestionContentSchema, current.content, draft.current.content) ||
+        !same(quizOptionInputSchema.array(), options, draft.current.options)
+      )
+        return { kind: "changed" as const };
+    }
 
     const updatedAt = new Date();
     if (input.kind === "flashcard" && draft.kind === "flashcard") {

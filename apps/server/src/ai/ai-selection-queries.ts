@@ -18,7 +18,12 @@ import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 
 import type { Database } from "../database/client.ts";
-import { flashcardsFit, quizQuestionsFit } from "../commercial/content-limits.ts";
+import {
+  documentGrowthFits,
+  flashcardsFit,
+  lockContent,
+  quizQuestionsFit,
+} from "../commercial/content-limits.ts";
 import {
   aiGeneration,
   asset,
@@ -387,6 +392,8 @@ export const approveAiSelectionGeneration = async (
   input: ApproveAiSelectionGenerationInput,
 ) =>
   db.transaction(async (tx) => {
+    // Before any document row lock: a growing save takes this lock first, then its document.
+    await lockContent(tx, userId);
     const [requestedOperation] = await tx
       .select()
       .from(aiGeneration)
@@ -453,6 +460,7 @@ export const approveAiSelectionGeneration = async (
     const [ownedDocument] = await tx
       .select({
         content: document.content,
+        contentByteSize: document.contentByteSize,
         projectId: projectItem.projectId,
         revision: document.revision,
       })
@@ -522,12 +530,19 @@ export const approveAiSelectionGeneration = async (
         ? draft.additionalSources.map(({ documentId }) => documentId)
         : [],
     );
-    const otherContents = new Map<string, { original: unknown; content: DocumentBlock[] }>();
+    const otherContents = new Map<
+      string,
+      { original: unknown; content: DocumentBlock[]; byteSize: number }
+    >();
     const otherContent = async (documentId: string) => {
       const loaded = otherContents.get(documentId);
       if (loaded) return loaded;
       const [row] = await tx
-        .select({ content: document.content, projectId: projectItem.projectId })
+        .select({
+          content: document.content,
+          contentByteSize: document.contentByteSize,
+          projectId: projectItem.projectId,
+        })
         .from(document)
         .innerJoin(projectItem, eq(projectItem.id, document.id))
         .innerJoin(project, eq(project.id, projectItem.projectId))
@@ -535,7 +550,11 @@ export const approveAiSelectionGeneration = async (
         .limit(1)
         .for("update", { of: document });
       if (!row || row.projectId !== ownedDocument.projectId) return null;
-      const entry = { original: row.content, content: row.content as DocumentBlock[] };
+      const entry = {
+        original: row.content,
+        content: row.content as DocumentBlock[],
+        byteSize: row.contentByteSize,
+      };
       otherContents.set(documentId, entry);
       return entry;
     };
@@ -679,6 +698,27 @@ export const approveAiSelectionGeneration = async (
     if (!fits) return { kind: "limit" as const, material: draft.kind };
 
     const contentByteSize = Buffer.byteLength(JSON.stringify(anchoredContent));
+    // New anchors make the source documents a little larger: all of it fits the text ceiling or
+    // nothing is written. Approvals that reuse anchors do not grow anything.
+    const otherSizes = new Map(
+      [...otherContents].map(([id, other]) => [
+        id,
+        Buffer.byteLength(JSON.stringify(other.content)),
+      ]),
+    );
+    const growth =
+      (isDeepStrictEqual(ownedDocument.content, anchoredContent)
+        ? 0
+        : contentByteSize - ownedDocument.contentByteSize) +
+      [...otherContents].reduce(
+        (sum, [id, other]) =>
+          isDeepStrictEqual(other.original, other.content)
+            ? sum
+            : sum + otherSizes.get(id)! - other.byteSize,
+        0,
+      );
+    if (!(await documentGrowthFits(tx, userId, growth)))
+      return { kind: "limit" as const, material: "documentText" as const };
     let revision = ownedDocument.revision;
     if (!isDeepStrictEqual(ownedDocument.content, anchoredContent)) {
       const [saved] = await tx
@@ -704,7 +744,7 @@ export const approveAiSelectionGeneration = async (
         .update(document)
         .set({
           content: other.content,
-          contentByteSize: Buffer.byteLength(JSON.stringify(other.content)),
+          contentByteSize: otherSizes.get(documentId)!,
           revision: sql`${document.revision} + 1`,
           updatedAt: now,
         })

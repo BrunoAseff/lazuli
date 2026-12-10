@@ -454,9 +454,11 @@ export const createAiGenerationRoutes = ({
         return reply
           .status(403)
           .send(
-            result.material === "flashcard"
-              ? contentLimitError.flashcards
-              : contentLimitError.quizQuestions,
+            result.material === "documentText"
+              ? contentLimitError.documentText
+              : result.material === "flashcard"
+                ? contentLimitError.flashcards
+                : contentLimitError.quizQuestions,
           );
       await analytics?.capture(session.user.id, "ai_proposal_approved", result.analytics);
       return { createdIds: result.createdIds, revision: result.revision };
