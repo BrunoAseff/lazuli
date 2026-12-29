@@ -90,7 +90,7 @@ export const buildStoneDays = ({
 export const weekShine = (week: StoneDay[]) => stoneShine(week);
 
 /** The person's goal, or the default one until they set theirs. */
-const readGoal = async (database: Database, userId: string): Promise<StudyGoal> => {
+export const readGoal = async (database: Database, userId: string): Promise<StudyGoal> => {
   const [row] = await database
     .select()
     .from(userStudyGoal)

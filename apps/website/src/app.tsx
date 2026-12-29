@@ -21,6 +21,9 @@ const PublicPagePreview = import.meta.env.DEV
   ? lazy(() => import("@/features/landing/landing-page.tsx"))
   : null;
 const LegalPage = lazy(() => import("@/features/legal/legal-page.tsx"));
+const McpOauthConsentPage = lazy(
+  () => import("@/features/ai-agents/pages/mcp-oauth-consent-page.tsx"),
+);
 const AccountOptionsPage = lazy(() => import("@/features/legal/account-options-page.tsx"));
 const DashboardPage = lazy(() => import("@/features/dashboard/pages/dashboard-page.tsx"));
 const StonePage = lazy(() => import("@/features/stone/pages/stone-page.tsx"));
@@ -70,6 +73,9 @@ const AppearanceSectionPage = lazy(
 const UsageSectionPage = lazy(
   () => import("@/features/account-settings/pages/usage-section-page.tsx"),
 );
+const AgentsSectionPage = lazy(
+  () => import("@/features/account-settings/pages/agents-section-page.tsx"),
+);
 const DataSectionPage = lazy(
   () => import("@/features/account-settings/pages/data-section-page.tsx"),
 );
@@ -96,6 +102,7 @@ export const App = () => (
         {DesignSystemPage && <Route element={<LoginPage />} path="system/login" />}
         {DesignSystemPage && <Route element={<RegisterPage />} path="system/register" />}
         <Route element={<AccountOptionsPage />} path="account-options" />
+        <Route element={<McpOauthConsentPage />} path="oauth/authorize" />
         <Route element={<AppShell />}>
           {DesignSystemPage && <Route element={<DesignSystemPage />} path="system" />}
           {ProposalsPage && <Route element={<ProposalsPage />} path="system/propostas" />}
@@ -115,6 +122,7 @@ export const App = () => (
             <Route element={<StudySectionPage />} path="study" />
             <Route element={<AppearanceSectionPage />} path="appearance" />
             <Route element={<UsageSectionPage />} path="usage" />
+            <Route element={<AgentsSectionPage />} path="agents" />
             <Route element={<DataSectionPage />} path="data" />
           </Route>
           <Route

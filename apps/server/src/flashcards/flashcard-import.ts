@@ -6,6 +6,15 @@ import {
   type FlashcardImportPreview,
 } from "@lazuli/shared";
 
+import {
+  decodeUtf8,
+  inferDelimiter,
+  nonEmptyRows,
+  normalizeHeader,
+  parseDelimited,
+} from "../study-collections/delimited-text.ts";
+import { plainTextContent } from "../documents/plain-text-content.ts";
+
 export class FlashcardImportError extends Error {
   constructor(
     public readonly code: "INVALID_FILE" | "TOO_LARGE" | "TOO_MANY_ROWS" | "NO_VALID_ROWS",
@@ -14,64 +23,11 @@ export class FlashcardImportError extends Error {
   }
 }
 
-const normalizeHeader = (value: string) =>
-  value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toLowerCase();
-
 const questionHeaders = new Set(["pergunta", "question", "front", "frente"]);
 const answerHeaders = new Set(["resposta", "answer", "back", "verso"]);
 
-const parseDelimited = (text: string, delimiter: string) => {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const character = text[index]!;
-    if (character === '"') {
-      if (quoted && text[index + 1] === '"') {
-        field += '"';
-        index += 1;
-      } else quoted = !quoted;
-    } else if (character === delimiter && !quoted) {
-      row.push(field);
-      field = "";
-    } else if ((character === "\n" || character === "\r") && !quoted) {
-      if (character === "\r" && text[index + 1] === "\n") index += 1;
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = "";
-    } else field += character;
-  }
-  if (quoted) throw new FlashcardImportError("INVALID_FILE");
-  if (field || row.length) rows.push([...row, field]);
-  return rows;
-};
-
-const delimiterScore = (text: string, delimiter: string) => {
-  const sample = text.split(/\r?\n/).slice(0, 10).join("\n");
-  try {
-    const rows = parseDelimited(sample, delimiter).filter((row) => row.some(Boolean));
-    return rows.filter((row) => row.length >= 2).length;
-  } catch {
-    return 0;
-  }
-};
-
-const inferDelimiter = (text: string, preferred?: string) => {
-  if (preferred && delimiterScore(text, preferred)) return preferred;
-  const delimiter = ["\t", ",", ";"].sort(
-    (left, right) => delimiterScore(text, right) - delimiterScore(text, left),
-  )[0]!;
-  return delimiterScore(text, delimiter) ? delimiter : null;
-};
-
 const extractRows = (raw: string[][]) => {
-  const rows = raw.filter((row) => row.some((value) => value.trim()));
+  const rows = nonEmptyRows(raw);
   if (!rows.length) return [];
   const header = rows[0]!.map(normalizeHeader);
   const questionIndex = header.findIndex((value) => questionHeaders.has(value));
@@ -94,16 +50,17 @@ export const parseFlashcardImport = (filename: string, buffer: Buffer): Flashcar
   const extension = filename.toLowerCase().split(".").pop();
   if (!extension || !["csv", "tsv", "txt"].includes(extension))
     throw new FlashcardImportError("INVALID_FILE");
-  let text: string;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(buffer).replace(/^\uFEFF/, "");
-  } catch {
-    throw new FlashcardImportError("INVALID_FILE");
-  }
+  const text = decodeUtf8(buffer);
+  if (text === null) throw new FlashcardImportError("INVALID_FILE");
   const format = extension as "csv" | "tsv" | "txt";
   const delimiter = inferDelimiter(text, format === "tsv" ? "\t" : undefined);
   if (format !== "txt" && !delimiter) throw new FlashcardImportError("INVALID_FILE");
-  const parsed = delimiter ? extractRows(parseDelimited(text, delimiter)) : parseTextBlocks(text);
+  let parsed: Array<{ question: string; answer: string }>;
+  if (delimiter) {
+    const rows = parseDelimited(text, delimiter);
+    if (!rows) throw new FlashcardImportError("INVALID_FILE");
+    parsed = extractRows(rows);
+  } else parsed = parseTextBlocks(text);
   if (parsed.length > FLASHCARD_IMPORT_MAX_ROWS) throw new FlashcardImportError("TOO_MANY_ROWS");
   const valid = parsed.filter(
     ({ answer, question }) =>
@@ -120,9 +77,4 @@ export const parseFlashcardImport = (filename: string, buffer: Buffer): Flashcar
   });
 };
 
-export const plainTextFlashcardContent = (text: string) =>
-  text.split(/\r?\n/).map((line) => ({
-    id: crypto.randomUUID(),
-    type: "paragraph" as const,
-    content: line ? [{ type: "text" as const, text: line, styles: {} }] : [],
-  }));
+export const plainTextFlashcardContent = plainTextContent;

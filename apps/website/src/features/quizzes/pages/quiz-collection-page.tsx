@@ -16,6 +16,7 @@ import {
   PlayIcon,
   PlusIcon,
   SquareCheckBig,
+  UploadIcon,
 } from "@/components/icons.tsx";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
@@ -41,6 +42,12 @@ import {
 import { resultCount } from "@/lib/text.ts";
 import { AiCollectionGenerationAction } from "@/features/ai/components/ai-collection-generation-dialog.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu.tsx";
 import { StudyCollectionStart } from "@/components/study-collection-start.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
@@ -60,6 +67,7 @@ import {
   useQuizQuestions,
 } from "../api/quiz-queries.ts";
 import { QuizQuestionPanel } from "../components/quiz-question-dialog.tsx";
+import { QuizImportDialog } from "../components/quiz-import-dialog.tsx";
 import { QuizStartDialog } from "../components/quiz-start-dialog.tsx";
 import { getQuizCollectionErrorMessage } from "../quiz-messages.ts";
 import { useStudyItemEditor } from "@/lib/use-study-item-editor.ts";
@@ -111,6 +119,7 @@ export const QuizCollectionPage = () => {
   const [pendingArchive, setPendingArchive] = useState<QuizQuestionSummary | null>(null);
   const [batchAction, setBatchAction] = useState<StudyItemBatchAction | null>(null);
   const [startOpen, setStartOpen] = useState(() => params.get("start") === "true");
+  const [importOpen, setImportOpen] = useState(false);
   const compact = useIsMobile();
   const collection = useQuizCollection(collectionId);
   const questions = useQuizQuestions(collectionId, input);
@@ -216,13 +225,21 @@ export const QuizCollectionPage = () => {
                   <PlayIcon />
                   {availability.data?.activeAttempt ? "Continuar" : "Iniciar"}
                 </Button>
-                <Button
-                  disabled={Boolean(summary.archivedAt)}
-                  onClick={() => changeEditor({ type: "create" })}
-                  variant="outline"
-                >
-                  <PlusIcon /> Adicionar
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button disabled={Boolean(summary.archivedAt)} variant="outline">
+                      <PlusIcon /> Adicionar
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    <DropdownMenuItem onSelect={() => changeEditor({ type: "create" })}>
+                      <PlusIcon /> Nova questão
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setImportOpen(true)}>
+                      <UploadIcon /> Importar arquivo
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
                 <AiCollectionGenerationAction
                   collectionId={collectionId}
                   defaultProjectId={summary.project?.id}
@@ -535,6 +552,11 @@ export const QuizCollectionPage = () => {
         }}
       />
       <QuizStartDialog collectionId={collectionId} open={startOpen} onOpenChange={setStartOpen} />
+      <QuizImportDialog
+        collectionId={collectionId}
+        onOpenChange={setImportOpen}
+        open={importOpen}
+      />
       <ConfirmationDialog
         actionLabel="Descartar alterações"
         cancelLabel="Continuar editando"

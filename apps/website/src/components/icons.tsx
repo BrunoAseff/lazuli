@@ -13,6 +13,7 @@ import {
   ArrowUpRight as ArrowUpRightData,
   ArrowUpRightIcon as ArrowUpRightIconData,
   BookOpenIcon as BookOpenIconData,
+  BotIcon as BotIconData,
   CalendarClockIcon as CalendarClockIconData,
   CalendarDaysIcon as CalendarDaysIconData,
   CalendarPlusIcon as CalendarPlusIconData,
@@ -127,6 +128,7 @@ export const ArrowUpRight = createIcon(ArrowUpRightData);
 export const ArrowUpRightIcon = createIcon(ArrowUpRightIconData);
 export const ArticleIcon = createIcon(FileTextIconData);
 export const BookOpenIcon = createIcon(BookOpenIconData);
+export const BotIcon = createIcon(BotIconData);
 export const CalendarClockIcon = createIcon(CalendarClockIconData);
 export const CalendarDaysIcon = createIcon(CalendarDaysIconData);
 export const CalendarPlusIcon = createIcon(CalendarPlusIconData);
