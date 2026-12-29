@@ -70,6 +70,9 @@ const AppearanceSectionPage = lazy(
 const UsageSectionPage = lazy(
   () => import("@/features/account-settings/pages/usage-section-page.tsx"),
 );
+const AgentsSectionPage = lazy(
+  () => import("@/features/account-settings/pages/agents-section-page.tsx"),
+);
 const DataSectionPage = lazy(
   () => import("@/features/account-settings/pages/data-section-page.tsx"),
 );
@@ -115,6 +118,7 @@ export const App = () => (
             <Route element={<StudySectionPage />} path="study" />
             <Route element={<AppearanceSectionPage />} path="appearance" />
             <Route element={<UsageSectionPage />} path="usage" />
+            <Route element={<AgentsSectionPage />} path="agents" />
             <Route element={<DataSectionPage />} path="data" />
           </Route>
           <Route
