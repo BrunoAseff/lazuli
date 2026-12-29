@@ -4,6 +4,11 @@ import {
   type AssetResponse,
   type CreateQuizAttemptInput,
   type CreateQuizQuestionInput,
+  type ImportQuizQuestionsInput,
+  type ImportQuizQuestionsResponse,
+  importQuizQuestionsResponseSchema,
+  type QuizImportPreview,
+  quizImportPreviewSchema,
   type QuizAttempt,
   type QuizAttemptAvailability,
   quizAttemptAvailabilitySchema,
@@ -68,6 +73,30 @@ export const removeQuizQuestion = (collectionId: string, questionId: string) =>
   apiRequest(`${collectionPath(collectionId)}/questions/${encodeURIComponent(questionId)}`, null, {
     method: "DELETE",
   });
+export const previewQuizImport = (collectionId: string, file: File): Promise<QuizImportPreview> => {
+  const form = new FormData();
+  form.set("file", file);
+  return apiRequest(
+    `${collectionPath(collectionId)}/questions/import/preview`,
+    quizImportPreviewSchema,
+    {
+      method: "POST",
+      body: form,
+    },
+  );
+};
+export const postQuizImport = (
+  collectionId: string,
+  input: ImportQuizQuestionsInput,
+): Promise<ImportQuizQuestionsResponse> =>
+  apiRequest(
+    `${collectionPath(collectionId)}/questions/import`,
+    importQuizQuestionsResponseSchema,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
 export const uploadQuizImage = async (file: File): Promise<AssetResponse> => {
   const form = new FormData();
   form.set("file", file);

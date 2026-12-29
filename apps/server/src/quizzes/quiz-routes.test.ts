@@ -19,6 +19,7 @@ const questionQueries = vi.hoisted(() => ({
   createQuizQuestion: vi.fn(),
   deleteQuizQuestion: vi.fn(),
   getQuizQuestion: vi.fn(),
+  importQuizQuestions: vi.fn(),
   listQuizQuestions: vi.fn(),
   updateQuizQuestion: vi.fn(),
 }));
@@ -97,5 +98,59 @@ describe("quiz analytics", () => {
       itemCount: 3,
       kind: "quiz",
     });
+  });
+});
+
+describe("quiz import", () => {
+  const collectionId = "2a36ca27-f1e7-4b07-bd5a-bf831fee8f62";
+  const question = {
+    id: "3a36ca27-f1e7-4b07-bd5a-bf831fee8f62",
+    question: "Capital da França?",
+    options: ["Londres", "Paris"],
+    correctIndex: 1,
+  };
+
+  it("imports reviewed questions", async () => {
+    questionQueries.importQuizQuestions.mockResolvedValue({ kind: "ok", imported: 1 });
+    const app = await register();
+    const response = await app.inject({
+      method: "POST",
+      headers: { origin: "http://localhost:3000" },
+      url: `/api/quiz-collections/${collectionId}/questions/import`,
+      payload: { questions: [question] },
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toEqual({ imported: 1 });
+    expect(questionQueries.importQuizQuestions).toHaveBeenCalledWith(
+      expect.anything(),
+      "user-1",
+      collectionId,
+      { questions: [question] },
+    );
+  });
+
+  it("refuses a question whose right answer is not one of its alternatives", async () => {
+    const app = await register();
+    const response = await app.inject({
+      method: "POST",
+      headers: { origin: "http://localhost:3000" },
+      url: `/api/quiz-collections/${collectionId}/questions/import`,
+      payload: { questions: [{ ...question, correctIndex: 2 }] },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(questionQueries.importQuizQuestions).not.toHaveBeenCalled();
+  });
+
+  it("answers the account ceiling as a content limit", async () => {
+    questionQueries.importQuizQuestions.mockResolvedValue({ kind: "limit" });
+    const app = await register();
+    const response = await app.inject({
+      method: "POST",
+      headers: { origin: "http://localhost:3000" },
+      url: `/api/quiz-collections/${collectionId}/questions/import`,
+      payload: { questions: [question] },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(response.json().code).toBe("QUIZ_QUESTION_LIMIT_REACHED");
   });
 });

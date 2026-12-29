@@ -1,6 +1,7 @@
 import type {
   CreateQuizAttemptInput,
   CreateQuizQuestionInput,
+  ImportQuizQuestionsInput,
   QuizAttempt,
   QuizQuestionListQuery,
   UpdateQuizQuestionInput,
@@ -16,6 +17,8 @@ import {
   fetchQuizQuestions,
   patchQuizQuestion,
   postAbandonQuizAttempt,
+  postQuizImport,
+  previewQuizImport,
   postCompleteQuizAttempt,
   postQuizAttempt,
   postQuizQuestion,
@@ -59,6 +62,15 @@ export const useCreateQuizQuestion = (collectionId: string) => {
   const invalidate = useInvalidateQuiz(collectionId);
   return useMutation({
     mutationFn: (input: CreateQuizQuestionInput) => postQuizQuestion(collectionId, input),
+    onSuccess: invalidate,
+  });
+};
+export const usePreviewQuizImport = (collectionId: string) =>
+  useMutation({ mutationFn: (file: File) => previewQuizImport(collectionId, file) });
+export const useImportQuizQuestions = (collectionId: string) => {
+  const invalidate = useInvalidateQuiz(collectionId);
+  return useMutation({
+    mutationFn: (input: ImportQuizQuestionsInput) => postQuizImport(collectionId, input),
     onSuccess: invalidate,
   });
 };
