@@ -15,6 +15,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button.tsx";
 import { FileDropzone } from "@/components/file-dropzone.tsx";
+import { HelpTip } from "@/components/help-tip.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group.tsx";
 import { Textarea } from "@/components/ui/textarea.tsx";
@@ -147,7 +148,25 @@ export const QuizImportDialog = ({
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
       <DialogContent className="max-h-[calc(100vh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <DialogHeader className="px-6 py-5">
-          <DialogTitle>Importar questões</DialogTitle>
+          <div className="flex items-center gap-1">
+            <DialogTitle>Importar questões</DialogTitle>
+            <HelpTip label="Formatos aceitos">
+              <span className="grid gap-2">
+                <span>
+                  <strong className="font-medium text-foreground">CSV e TSV:</strong> pergunta, de 2
+                  a 6 alternativas e a correta na última coluna (letra, número ou texto).
+                </span>
+                <span>
+                  <strong className="font-medium text-foreground">TXT:</strong> uma questão por
+                  bloco, alternativas A) a F) e uma linha “Resposta: B”.
+                </span>
+                <span>
+                  <strong className="font-medium text-foreground">JSON:</strong> lista com question,
+                  options e answer.
+                </span>
+              </span>
+            </HelpTip>
+          </div>
           <DialogDescription>
             Revise as questões reconhecidas antes de adicioná-las à coleção.
           </DialogDescription>
@@ -162,8 +181,8 @@ export const QuizImportDialog = ({
               onFiles={(files) => {
                 if (files[0]) void choose(files[0]);
               }}
-              description="CSV e TSV: pergunta, alternativas e a correta na última coluna. TXT: alternativas A) a F) e uma linha “Resposta: B”. Também aceita JSON."
-              hint="UTF-8 · até 2 MB · máximo de 1.000 questões"
+              description="Questões com alternativas e a resposta correta."
+              hint="CSV, TSV, TXT ou JSON · até 2 MB · máximo de 1.000 questões"
             />
           ) : (
             <div>
