@@ -2,6 +2,7 @@ export const APP_NAME = "Lazúli";
 
 export * from "./legal/legal-contracts.ts";
 export * from "./legal/legal-constants.ts";
+export * from "./mcp/mcp-contracts.ts";
 
 export * from "./account-settings/account-settings-contracts.ts";
 export * from "./favorites.ts";

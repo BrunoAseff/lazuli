@@ -309,6 +309,13 @@
       "when": 1796905183260,
       "tag": "0043_import_starts",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798581791295,
+      "tag": "0044_mcp_access_tokens",
+      "breakpoints": true
     }
   ]
 }
