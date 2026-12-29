@@ -15,6 +15,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button.tsx";
 import { FileDropzone } from "@/components/file-dropzone.tsx";
+import { ImportFormatsHelp, type ImportFormat } from "@/components/import-formats-help.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group.tsx";
 import { Textarea } from "@/components/ui/textarea.tsx";
@@ -32,6 +33,25 @@ import { useImportQuizQuestions, usePreviewQuizImport } from "../api/quiz-querie
 import { getQuizCollectionErrorMessage, quizImportMessages } from "../quiz-messages.ts";
 
 const PREVIEW_PAGE_SIZE = 10;
+
+const QUIZ_IMPORT_FORMATS: ImportFormat[] = [
+  {
+    name: "CSV e TSV",
+    rule: "pergunta, de 2 a 6 alternativas e a correta (letra, número ou texto).",
+    example: "Capital da França?,Roma,Paris,Lima,B",
+  },
+  {
+    name: "TXT",
+    rule: "uma questão por bloco, separados por uma linha vazia.",
+    example: "Capital da França?\nA) Roma\nB) Paris\nResposta: B",
+  },
+  {
+    name: "JSON",
+    rule: "lista de questões.",
+    example:
+      '[{ "question": "Capital da França?",\n   "options": ["Roma", "Paris"],\n   "answer": "B" }]',
+  },
+];
 const LETTERS = "ABCDEF";
 
 /** What keeps a reviewed question from being imported, or null when it can go in. */
@@ -147,49 +167,27 @@ export const QuizImportDialog = ({
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
       <DialogContent className="max-h-[calc(100vh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <DialogHeader className="px-6 py-5">
-          <DialogTitle>Importar questões</DialogTitle>
+          <div className="flex items-center gap-1">
+            <DialogTitle>Importar questões</DialogTitle>
+            <ImportFormatsHelp formats={QUIZ_IMPORT_FORMATS} />
+          </div>
           <DialogDescription>
             Revise as questões reconhecidas antes de adicioná-las à coleção.
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 overflow-y-auto px-6 py-6 lazuli-thin-scrollbar">
           {!preview ? (
-            <div className="grid gap-4">
-              <FileDropzone
-                accept=".csv,.tsv,.txt,.json,text/csv,text/tab-separated-values,text/plain,application/json"
-                disabled={previewImport.isPending}
-                busy={previewImport.isPending}
-                buttonLabel="Escolher arquivo"
-                onFiles={(files) => {
-                  if (files[0]) void choose(files[0]);
-                }}
-                description="CSV ou TSV: pergunta, de 2 a 6 alternativas e a correta (letra, número ou texto). TXT: uma questão por bloco, com alternativas A) a F) e uma linha “Resposta: B”. JSON: lista de questões."
-                hint="UTF-8 · até 2 MB · máximo de 1.000 questões"
-              />
-              <details className="rounded-lg border px-4 py-3 text-sm">
-                <summary className="cursor-pointer font-medium">Ver exemplos de arquivo</summary>
-                <div className="mt-3 grid gap-3 text-xs text-muted-foreground">
-                  <div>
-                    <p className="mb-1 font-medium text-foreground">CSV</p>
-                    <pre className="overflow-x-auto rounded-md bg-muted p-3">
-                      {`Pergunta,A,B,C,D,Correta\nQual é a capital da França?,Londres,Paris,Roma,Madri,B`}
-                    </pre>
-                  </div>
-                  <div>
-                    <p className="mb-1 font-medium text-foreground">TXT</p>
-                    <pre className="overflow-x-auto rounded-md bg-muted p-3">
-                      {`Qual é a capital da França?\nA) Londres\nB) Paris\nC) Roma\nResposta: B`}
-                    </pre>
-                  </div>
-                  <div>
-                    <p className="mb-1 font-medium text-foreground">JSON</p>
-                    <pre className="overflow-x-auto rounded-md bg-muted p-3">
-                      {`[{ "question": "Qual é a capital da França?",\n   "options": ["Londres", "Paris", "Roma"],\n   "answer": "B" }]`}
-                    </pre>
-                  </div>
-                </div>
-              </details>
-            </div>
+            <FileDropzone
+              accept=".csv,.tsv,.txt,.json,text/csv,text/tab-separated-values,text/plain,application/json"
+              disabled={previewImport.isPending}
+              busy={previewImport.isPending}
+              buttonLabel="Escolher arquivo"
+              onFiles={(files) => {
+                if (files[0]) void choose(files[0]);
+              }}
+              description="Questões com alternativas e a resposta correta."
+              hint="CSV, TSV, TXT ou JSON · até 2 MB · máximo de 1.000 questões"
+            />
           ) : (
             <div>
               <div className="mb-5 flex items-center gap-3 rounded-lg border p-3">
