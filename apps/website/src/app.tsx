@@ -21,6 +21,9 @@ const PublicPagePreview = import.meta.env.DEV
   ? lazy(() => import("@/features/landing/landing-page.tsx"))
   : null;
 const LegalPage = lazy(() => import("@/features/legal/legal-page.tsx"));
+const McpOauthConsentPage = lazy(
+  () => import("@/features/ai-agents/pages/mcp-oauth-consent-page.tsx"),
+);
 const AccountOptionsPage = lazy(() => import("@/features/legal/account-options-page.tsx"));
 const DashboardPage = lazy(() => import("@/features/dashboard/pages/dashboard-page.tsx"));
 const StonePage = lazy(() => import("@/features/stone/pages/stone-page.tsx"));
@@ -99,6 +102,7 @@ export const App = () => (
         {DesignSystemPage && <Route element={<LoginPage />} path="system/login" />}
         {DesignSystemPage && <Route element={<RegisterPage />} path="system/register" />}
         <Route element={<AccountOptionsPage />} path="account-options" />
+        <Route element={<McpOauthConsentPage />} path="oauth/authorize" />
         <Route element={<AppShell />}>
           {DesignSystemPage && <Route element={<DesignSystemPage />} path="system" />}
           {ProposalsPage && <Route element={<ProposalsPage />} path="system/propostas" />}

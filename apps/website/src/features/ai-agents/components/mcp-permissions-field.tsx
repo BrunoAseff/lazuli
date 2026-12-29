@@ -1,6 +1,7 @@
 import {
   MCP_SCOPE_ACTIONS,
   MCP_SCOPE_AREAS,
+  MCP_READ_SCOPES,
   MCP_SCOPES,
   type McpScope,
   type McpScopeAction,
@@ -18,7 +19,7 @@ export const MCP_AREA_LABELS: Record<McpScopeArea, string> = {
 
 export const MCP_ACTION_LABELS: Record<McpScopeAction, string> = {
   read: "Ver",
-  write: "Criar e editar",
+  write: "Editar",
   delete: "Excluir",
 };
 
@@ -26,17 +27,26 @@ const exists = (scope: string): scope is McpScope =>
   (MCP_SCOPES as readonly string[]).includes(scope);
 
 /** Read-only access to everything: a safe start the person widens on purpose. */
-export const MCP_READ_ONLY_SCOPES = MCP_SCOPES.filter((scope) => scope.endsWith(":read"));
+export const MCP_READ_ONLY_SCOPES = MCP_READ_SCOPES;
 
-/** "Flashcards: ver, criar e editar" for each area the key reaches. */
-export const describeMcpScopes = (scopes: McpScope[]) =>
+/** What a key allows in one area, in a few words: "Ver", "Ver e editar", "Acesso total". */
+const levelOf = (actions: McpScopeAction[]) => {
+  const write = actions.includes("write");
+  const remove = actions.includes("delete");
+  if (write && remove) return "Acesso total";
+  if (write) return "Ver e editar";
+  if (remove) return "Ver e excluir";
+  return "Ver";
+};
+
+/** One entry per area the key reaches, for chips. */
+export const summarizeMcpScopes = (scopes: McpScope[]) =>
   MCP_SCOPE_AREAS.flatMap((area) => {
     const actions = MCP_SCOPE_ACTIONS.filter((action) =>
       scopes.includes(`${area}:${action}` as McpScope),
     );
     if (!actions.length) return [];
-    const labels = actions.map((action) => MCP_ACTION_LABELS[action].toLowerCase());
-    return [`${MCP_AREA_LABELS[area]}: ${labels.join(", ")}`];
+    return [{ area, label: MCP_AREA_LABELS[area], level: levelOf(actions) }];
   });
 
 /**
@@ -69,7 +79,7 @@ export const McpPermissionsField = ({
   return (
     <fieldset className="rounded-lg border" disabled={disabled}>
       <legend className="sr-only">Permissões</legend>
-      <div className="grid grid-cols-[minmax(0,1fr)_repeat(3,5.5rem)] items-center gap-x-2 border-b px-3 py-2 text-xs text-muted-foreground">
+      <div className="grid grid-cols-[minmax(0,1fr)_repeat(3,4.25rem)] items-center gap-x-2 border-b px-3 py-2 text-xs text-muted-foreground">
         <span>Área</span>
         {MCP_SCOPE_ACTIONS.map((action) => (
           <span className="text-center" key={action}>
@@ -79,7 +89,7 @@ export const McpPermissionsField = ({
       </div>
       {MCP_SCOPE_AREAS.map((area) => (
         <div
-          className="grid grid-cols-[minmax(0,1fr)_repeat(3,5.5rem)] items-center gap-x-2 border-b px-3 py-2.5 text-sm last:border-b-0"
+          className="grid grid-cols-[minmax(0,1fr)_repeat(3,4.25rem)] items-center gap-x-2 border-b px-3 py-2.5 text-sm last:border-b-0"
           key={area}
         >
           <span>{MCP_AREA_LABELS[area]}</span>

@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 
+import { HelpTip } from "@/components/help-tip.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/utils.ts";
 import { LoadError } from "@/components/empty-state.tsx";
@@ -15,12 +16,15 @@ export const SettingsSurface = ({
   action,
   children,
   className,
+  help,
   meta,
   title,
 }: {
   action?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** A "?" beside the title that opens this explanation, instead of a paragraph under it. */
+  help?: { label: string; content: ReactNode };
   meta?: ReactNode;
   title?: string;
 }) => (
@@ -28,7 +32,12 @@ export const SettingsSurface = ({
     {(title || meta || action) && (
       <header className="mb-2 flex flex-wrap items-start justify-between gap-x-5 gap-y-2">
         <div className="min-w-0">
-          {title && <h3 className="text-sm leading-snug font-semibold">{title}</h3>}
+          {title && (
+            <div className="flex items-center gap-1">
+              <h3 className="text-sm leading-snug font-semibold">{title}</h3>
+              {help && <HelpTip label={help.label}>{help.content}</HelpTip>}
+            </div>
+          )}
           {meta && <div className="mt-1 text-sm text-muted-foreground">{meta}</div>}
         </div>
         {action && <div className="shrink-0">{action}</div>}

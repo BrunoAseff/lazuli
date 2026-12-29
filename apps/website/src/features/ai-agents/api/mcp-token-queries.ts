@@ -1,8 +1,11 @@
 import {
   createMcpTokenResponseSchema,
   mcpTokenListResponseSchema,
+  mcpOauthAuthorizationInfoSchema,
+  mcpOauthDecisionResponseSchema,
   mcpTokenSummarySchema,
   type CreateMcpTokenInput,
+  type DecideMcpOauthAuthorizationInput,
   type UpdateMcpTokenInput,
 } from "@lazuli/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -58,3 +61,23 @@ export const useRevokeMcpToken = () => {
     onSuccess: invalidate,
   });
 };
+
+export const useMcpOauthAuthorization = (search: string) =>
+  useQuery({
+    queryKey: ["mcp-oauth-authorization", search],
+    queryFn: ({ signal }) =>
+      apiRequest(`/api/mcp-oauth/authorization?${search}`, mcpOauthAuthorizationInfoSchema, {
+        signal,
+      }),
+    retry: false,
+    staleTime: Infinity,
+  });
+
+export const useDecideMcpOauthAuthorization = () =>
+  useMutation({
+    mutationFn: (input: DecideMcpOauthAuthorizationInput) =>
+      apiRequest("/api/mcp-oauth/authorization", mcpOauthDecisionResponseSchema, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+  });
