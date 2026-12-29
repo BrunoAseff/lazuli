@@ -15,7 +15,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button.tsx";
 import { FileDropzone } from "@/components/file-dropzone.tsx";
-import { HelpTip } from "@/components/help-tip.tsx";
+import { ImportFormatsHelp, type ImportFormat } from "@/components/import-formats-help.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group.tsx";
 import { Textarea } from "@/components/ui/textarea.tsx";
@@ -33,6 +33,25 @@ import { useImportQuizQuestions, usePreviewQuizImport } from "../api/quiz-querie
 import { getQuizCollectionErrorMessage, quizImportMessages } from "../quiz-messages.ts";
 
 const PREVIEW_PAGE_SIZE = 10;
+
+const QUIZ_IMPORT_FORMATS: ImportFormat[] = [
+  {
+    name: "CSV e TSV",
+    rule: "pergunta, de 2 a 6 alternativas e a correta (letra, número ou texto).",
+    example: "Capital da França?,Roma,Paris,Lima,B",
+  },
+  {
+    name: "TXT",
+    rule: "uma questão por bloco, separados por uma linha vazia.",
+    example: "Capital da França?\nA) Roma\nB) Paris\nResposta: B",
+  },
+  {
+    name: "JSON",
+    rule: "lista de questões.",
+    example:
+      '[{ "question": "Capital da França?",\n   "options": ["Roma", "Paris"],\n   "answer": "B" }]',
+  },
+];
 const LETTERS = "ABCDEF";
 
 /** What keeps a reviewed question from being imported, or null when it can go in. */
@@ -150,22 +169,7 @@ export const QuizImportDialog = ({
         <DialogHeader className="px-6 py-5">
           <div className="flex items-center gap-1">
             <DialogTitle>Importar questões</DialogTitle>
-            <HelpTip label="Formatos aceitos">
-              <span className="grid gap-2">
-                <span>
-                  <strong className="font-medium text-foreground">CSV e TSV:</strong> pergunta, de 2
-                  a 6 alternativas e a correta na última coluna (letra, número ou texto).
-                </span>
-                <span>
-                  <strong className="font-medium text-foreground">TXT:</strong> uma questão por
-                  bloco, alternativas A) a F) e uma linha “Resposta: B”.
-                </span>
-                <span>
-                  <strong className="font-medium text-foreground">JSON:</strong> lista com question,
-                  options e answer.
-                </span>
-              </span>
-            </HelpTip>
+            <ImportFormatsHelp formats={QUIZ_IMPORT_FORMATS} />
           </div>
           <DialogDescription>
             Revise as questões reconhecidas antes de adicioná-las à coleção.

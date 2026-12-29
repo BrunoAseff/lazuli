@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "
 import { HelpCircleIcon } from "@/components/icons.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.tsx";
+import { cn } from "@/lib/utils.ts";
 
 /** Long enough to cross from the "?" to the explanation without it closing on the way. */
 const CLOSE_DELAY = 150;
@@ -12,7 +13,16 @@ const CLOSE_DELAY = 150;
  * paragraph on screen. It opens on hover with a mouse, and on a tap or click (a phone has no
  * hover), so it is a popover rather than a tooltip.
  */
-export const HelpTip = ({ children, label }: { children: ReactNode; label: string }) => {
+export const HelpTip = ({
+  children,
+  className,
+  label,
+}: {
+  children: ReactNode;
+  /** Widens the popover when the explanation carries examples. */
+  className?: string;
+  label: string;
+}) => {
   const [open, setOpen] = useState(false);
   const closing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // A click on a "?" that hover already opened must not close it under the pointer.
@@ -53,7 +63,7 @@ export const HelpTip = ({ children, label }: { children: ReactNode; label: strin
       <PopoverContent
         {...hover}
         align="start"
-        className="w-64 text-xs leading-relaxed text-muted-foreground"
+        className={cn("w-64 text-xs leading-relaxed text-muted-foreground", className)}
         // Opened by hover, focus stays where the person is working.
         onOpenAutoFocus={(event) => event.preventDefault()}
         onEscapeKeyDown={() => setOpen(false)}
