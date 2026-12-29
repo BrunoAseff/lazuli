@@ -171,12 +171,17 @@ coleções abertos por último.
 - A API expõe um servidor [MCP](https://modelcontextprotocol.io) em `/mcp` (Streamable HTTP, sem
   estado), para assistentes como Claude, Cursor e VS Code criarem, editarem e excluírem projetos,
   coleções, flashcards e questões, e lerem ou ajustarem a meta diária.
-- O acesso é por **chaves** criadas em Configurações > Agentes de IA (`Authorization: Bearer
-lzl_mcp_...`). Cada chave tem permissões granulares por área (projetos, flashcards, quizzes, meta e
-  progresso) e ação (ver, criar e editar, excluir), validade opcional e pode ser editada ou
-  revogada a qualquer momento; as mudanças valem na próxima chamada.
-- O agente só enxerga as ferramentas que a chave permite. Só o hash SHA-256 da chave fica no banco.
-- Exemplo com o Claude Code:
+- **Conectar por OAuth** (Claude, ChatGPT e outros apps com suporte): adicione `https://<api>/mcp` como
+  conector personalizado. O app se registra sozinho (RFC 7591), abre a tela de autorização do
+  Lazúli, onde a pessoa escolhe as permissões, e recebe tokens de 1 hora renovados por refresh token
+  rotativo. Descoberta por `/.well-known/oauth-protected-resource` e
+  `/.well-known/oauth-authorization-server`; PKCE S256 obrigatório.
+- **Chaves de acesso** para clientes sem OAuth (`Authorization: Bearer lzl_mcp_...`), criadas em
+  Configurações > Agentes de IA, com validade opcional.
+- Cada conexão (app ou chave) tem permissões granulares por área (projetos, flashcards, quizzes,
+  meta e progresso) e ação (ver, editar, excluir), e pode ser editada ou revogada a qualquer momento;
+  as mudanças valem na próxima chamada.
+- Exemplo com o Claude Code e uma chave:
 
   ```bash
   claude mcp add --transport http lazuli https://<api>/mcp --header "Authorization: Bearer lzl_mcp_..."
