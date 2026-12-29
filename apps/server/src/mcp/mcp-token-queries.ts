@@ -7,10 +7,10 @@ import {
   type McpScope,
   type UpdateMcpTokenInput,
 } from "@lazuli/shared";
-import { and, count, desc, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 
-import type { Database } from "../database/client.ts";
-import { mcpAccessToken } from "../database/schema/index.ts";
+import type { Database, QueryExecutor } from "../database/client.ts";
+import { mcpAccessToken, mcpOauthClient } from "../database/schema/index.ts";
 
 /** How often a key's "last used" is written: once a minute is enough to show it, and cheap. */
 const LAST_USED_RESOLUTION_MS = 60_000;
@@ -28,6 +28,8 @@ const selection = {
   createdAt: mcpAccessToken.createdAt,
   lastUsedAt: mcpAccessToken.lastUsedAt,
   expiresAt: mcpAccessToken.expiresAt,
+  refreshExpiresAt: mcpAccessToken.refreshExpiresAt,
+  clientName: mcpOauthClient.name,
 };
 
 type Row = {
@@ -38,24 +40,43 @@ type Row = {
   createdAt: Date;
   lastUsedAt: Date | null;
   expiresAt: Date | null;
+  refreshExpiresAt: Date | null;
+  clientName: string | null;
 };
 
+/**
+ * A key or an OAuth connection as Settings shows it. A connection's access token lasts an hour and
+ * renews itself, so what it shows as the end is its refresh token's.
+ */
 export const serializeMcpToken = (row: Row) => ({
   id: row.id,
   name: row.name,
+  client: row.clientName === null ? null : { name: row.clientName },
   prefix: row.prefix,
   scopes: row.scopes as McpScope[],
   createdAt: row.createdAt.toISOString(),
   lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
-  expiresAt: row.expiresAt?.toISOString() ?? null,
+  expiresAt:
+    (row.clientName === null ? row.expiresAt : row.refreshExpiresAt)?.toISOString() ?? null,
 });
 
-export const listMcpTokens = async (database: Database, userId: string) =>
+const selectTokens = (database: QueryExecutor) =>
   database
     .select(selection)
     .from(mcpAccessToken)
+    .leftJoin(mcpOauthClient, eq(mcpOauthClient.id, mcpAccessToken.clientId));
+
+export const listMcpTokens = async (database: Database, userId: string) =>
+  selectTokens(database)
     .where(eq(mcpAccessToken.userId, userId))
     .orderBy(desc(mcpAccessToken.createdAt), desc(mcpAccessToken.id));
+
+const getMcpToken = async (database: QueryExecutor, userId: string, tokenId: string) => {
+  const [row] = await selectTokens(database)
+    .where(and(eq(mcpAccessToken.id, tokenId), eq(mcpAccessToken.userId, userId)))
+    .limit(1);
+  return row ?? null;
+};
 
 export const createMcpToken = async (
   database: Database,
@@ -68,7 +89,7 @@ export const createMcpToken = async (
     const [usage] = await tx
       .select({ value: count() })
       .from(mcpAccessToken)
-      .where(eq(mcpAccessToken.userId, userId));
+      .where(and(eq(mcpAccessToken.userId, userId), isNull(mcpAccessToken.clientId)));
     if ((usage?.value ?? 0) >= MCP_TOKENS_PER_USER) return { kind: "limit" as const };
     const secret = generateMcpToken();
     const [row] = await tx
@@ -86,8 +107,9 @@ export const createMcpToken = async (
         createdAt: now,
         updatedAt: now,
       })
-      .returning(selection);
-    return { kind: "ok" as const, token: row!, secret };
+      .returning({ id: mcpAccessToken.id });
+    const token = await getMcpToken(tx, userId, row!.id);
+    return { kind: "ok" as const, token: token!, secret };
   });
 
 export const updateMcpToken = async (
@@ -104,8 +126,8 @@ export const updateMcpToken = async (
       updatedAt: new Date(),
     })
     .where(and(eq(mcpAccessToken.id, tokenId), eq(mcpAccessToken.userId, userId)))
-    .returning(selection);
-  return row ?? null;
+    .returning({ id: mcpAccessToken.id });
+  return row ? getMcpToken(database, userId, row.id) : null;
 };
 
 export const deleteMcpToken = async (database: Database, userId: string, tokenId: string) => {

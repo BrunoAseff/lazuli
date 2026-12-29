@@ -11,6 +11,8 @@ import { mcpTools } from "./mcp-tools.ts";
 type Options = {
   database: Database;
   enforceCommercialLimits?: boolean;
+  /** The API's public address, to point agents at the OAuth metadata. */
+  serverUrl: string;
   websiteUrl: string;
   /** Who holds a key, for tests; defaults to looking the key up. */
   authenticate?: (secret: string) => Promise<McpPrincipal | null>;
@@ -39,6 +41,7 @@ export const createMcpRoutes = ({
   database,
   enforceCommercialLimits = true,
   legalAccepted = async (userId) => (await getLegalStatus(database, userId)).accepted,
+  serverUrl,
   websiteUrl,
 }: Options): FastifyPluginAsync =>
   async function mcpRoutes(app) {
@@ -46,6 +49,7 @@ export const createMcpRoutes = ({
       authenticate ?? ((secret: string) => authenticateMcpToken(database, secret));
     const limiter = createRequestRateLimiter({ limit: 120, windowMs: 60_000 });
     const trustedOrigin = new URL(websiteUrl).origin;
+    const resourceMetadata = new URL("/.well-known/oauth-protected-resource", serverUrl).toString();
 
     app.post(
       "/mcp",
@@ -70,7 +74,10 @@ export const createMcpRoutes = ({
         const secret = /^Bearer\s+(\S+)$/i.exec(header)?.[1];
         const principal = secret ? await findPrincipal(secret) : null;
         if (!principal) {
-          reply.header("WWW-Authenticate", 'Bearer realm="lazuli", error="invalid_token"');
+          reply.header(
+            "WWW-Authenticate",
+            `Bearer realm="lazuli", resource_metadata="${resourceMetadata}"${secret ? ', error="invalid_token"' : ""}`,
+          );
           return rpcError(
             reply,
             401,

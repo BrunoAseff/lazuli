@@ -66,6 +66,7 @@ const register = async ({
         value === secret ? { tokenId: "token-1", userId: "user-1", scopes: new Set(scopes) } : null,
       database: {} as Database,
       legalAccepted: async () => accepted,
+      serverUrl: "http://localhost:3001",
       websiteUrl: "http://localhost:3000",
     }),
   );

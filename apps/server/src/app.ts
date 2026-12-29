@@ -35,6 +35,7 @@ import { createFlashcardCollectionRoutes } from "./flashcards/flashcard-collecti
 import { createFlashcardRoutes } from "./flashcards/flashcard-routes.ts";
 import { createFlashcardPracticeRoutes } from "./flashcards/flashcard-practice-routes.ts";
 import { createLogger, logRequest } from "./logger.ts";
+import { createMcpOauthRoutes } from "./mcp/mcp-oauth-routes.ts";
 import { createMcpRoutes } from "./mcp/mcp-routes.ts";
 import { createMcpTokenRoutes } from "./mcp/mcp-token-routes.ts";
 import { createProjectRoutes } from "./projects/project-routes.ts";
@@ -185,6 +186,15 @@ export const buildApp = (env: ServerEnv) => {
     createMcpRoutes({
       database: database.db,
       enforceCommercialLimits: env.COMMERCIAL_LIMITS_ENFORCED,
+      serverUrl: env.BETTER_AUTH_URL,
+      websiteUrl: env.WEBSITE_URL,
+    }),
+  );
+  app.register(
+    createMcpOauthRoutes({
+      auth,
+      database: database.db,
+      serverUrl: env.BETTER_AUTH_URL,
       websiteUrl: env.WEBSITE_URL,
     }),
   );
