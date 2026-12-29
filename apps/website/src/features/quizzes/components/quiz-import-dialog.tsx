@@ -145,7 +145,7 @@ export const QuizImportDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
-      <DialogContent className="max-h-[calc(100vh-2rem)] gap-0 overflow-hidden p-0 sm:max-w-3xl">
+      <DialogContent className="max-h-[calc(100vh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <DialogHeader className="px-6 py-5">
           <DialogTitle>Importar questões</DialogTitle>
           <DialogDescription>
