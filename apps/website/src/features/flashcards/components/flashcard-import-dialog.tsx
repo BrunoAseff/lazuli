@@ -10,6 +10,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button.tsx";
 import { FileDropzone } from "@/components/file-dropzone.tsx";
+import { ImportFormatsHelp, type ImportFormat } from "@/components/import-formats-help.tsx";
 import { Textarea } from "@/components/ui/textarea.tsx";
 import {
   Dialog,
@@ -28,6 +29,19 @@ import {
 } from "../flashcard-messages.ts";
 
 const PREVIEW_PAGE_SIZE = 25;
+
+const FLASHCARD_IMPORT_FORMATS: ImportFormat[] = [
+  {
+    name: "CSV e TSV",
+    rule: "duas colunas, pergunta e resposta.",
+    example: "Pergunta,Resposta\nCapital da França?,Paris",
+  },
+  {
+    name: "TXT",
+    rule: "pares separados por tabulação, ou blocos separados por uma linha vazia.",
+    example: "Capital da França?\nParis\n\nCapital da Itália?\nRoma",
+  },
+];
 
 export const FlashcardImportDialog = ({
   collectionId,
@@ -129,7 +143,10 @@ export const FlashcardImportDialog = ({
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
       <DialogContent className="max-h-[calc(100vh-2rem)] gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <DialogHeader className="px-6 py-5">
-          <DialogTitle>Importar flashcards</DialogTitle>
+          <div className="flex items-center gap-1">
+            <DialogTitle>Importar flashcards</DialogTitle>
+            <ImportFormatsHelp formats={FLASHCARD_IMPORT_FORMATS} />
+          </div>
           <DialogDescription>
             Revise os pares reconhecidos antes de adicioná-los à coleção.
           </DialogDescription>
@@ -144,8 +161,8 @@ export const FlashcardImportDialog = ({
               onFiles={(files) => {
                 if (files[0]) void choose(files[0]);
               }}
-              description="CSV e TSV: duas colunas, pergunta e resposta. TXT: pares separados por tabulação ou blocos separados por uma linha vazia."
-              hint="UTF-8 · até 2 MB · máximo de 1.000 flashcards"
+              description="Pares de pergunta e resposta."
+              hint="CSV, TSV ou TXT · até 2 MB · máximo de 1.000 flashcards"
             />
           ) : (
             <div>
