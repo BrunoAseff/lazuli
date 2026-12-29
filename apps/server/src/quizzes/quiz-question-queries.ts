@@ -1,5 +1,6 @@
 import type {
   CreateQuizQuestionInput,
+  ImportQuizQuestionsInput,
   QuizQuestionListQuery,
   UpdateQuizQuestionInput,
 } from "@lazuli/shared";
@@ -31,6 +32,7 @@ import { releaseStoredObjects } from "../storage/storage-cleanup.ts";
 import { summarizeRichContent } from "../documents/rich-content-summary.ts";
 import { deleteReferencesForTargets } from "../references/reference-queries.ts";
 import { pageOffset, paginationOf } from "../database/pagination.ts";
+import { plainTextContent } from "../documents/plain-text-content.ts";
 
 const ownedCollection = async (db: QueryExecutor, userId: string, collectionId: string) => {
   const [row] = await db
@@ -291,6 +293,58 @@ export const createQuizQuestion = async (
       question: await getQuizQuestion(tx, userId, collectionId, input.id),
       created: true,
     };
+  });
+
+/**
+ * Questions written as plain text (an imported file, or an agent through MCP), added at the end of
+ * the collection in the order given. All or nothing: an id already in use refuses the whole batch.
+ */
+export const importQuizQuestions = async (
+  db: Database,
+  userId: string,
+  collectionId: string,
+  input: ImportQuizQuestionsInput,
+) =>
+  db.transaction(async (tx) => {
+    const collection = await ownedCollection(tx, userId, collectionId);
+    if (!collection || collection.archivedAt) return { kind: "not-found" as const };
+    if (!(await quizQuestionsFit(tx, userId, input.questions.length)))
+      return { kind: "limit" as const };
+    const ids = input.questions.map(({ id }) => id);
+    const existing = await tx
+      .select({ id: quizQuestion.id })
+      .from(quizQuestion)
+      .where(inArray(quizQuestion.id, ids));
+    if (existing.length) return { kind: "conflict" as const };
+    const [last] = await tx
+      .select({ position: quizQuestion.position })
+      .from(quizQuestion)
+      .where(eq(quizQuestion.collectionId, collectionId))
+      .orderBy(desc(quizQuestion.position))
+      .limit(1)
+      .for("update");
+    const start = (last?.position ?? -1) + 1;
+    await tx.insert(quizQuestion).values(
+      input.questions.map(({ id, question }, index) => ({
+        id,
+        collectionId,
+        content: plainTextContent(question),
+        contentText: question.replace(/\s+/g, " ").trim(),
+        position: start + index,
+      })),
+    );
+    await tx.insert(quizOption).values(
+      input.questions.flatMap(({ correctIndex, id, options }) =>
+        options.map((text, position) => ({
+          id: crypto.randomUUID(),
+          questionId: id,
+          text,
+          position,
+          isCorrect: position === correctIndex,
+        })),
+      ),
+    );
+    return { kind: "ok" as const, imported: input.questions.length, ids };
   });
 
 export const updateQuizQuestion = async (

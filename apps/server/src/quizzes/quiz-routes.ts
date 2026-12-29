@@ -2,6 +2,8 @@ import {
   answerQuizAttemptItemSchema,
   createQuizAttemptSchema,
   createQuizQuestionSchema,
+  importQuizQuestionsSchema,
+  QUIZ_IMPORT_MAX_BYTES,
   quizAttemptIdSchema,
   quizAttemptItemIdSchema,
   quizCollectionIdSchema,
@@ -33,9 +35,18 @@ import {
   createQuizQuestion,
   deleteQuizQuestion,
   getQuizQuestion,
+  importQuizQuestions,
   listQuizQuestions,
   updateQuizQuestion,
 } from "./quiz-question-queries.ts";
+import { parseQuizImport, QuizImportError } from "./quiz-import.ts";
+
+const importErrorMessages = {
+  INVALID_FILE: "Use um arquivo CSV, TSV, TXT ou JSON válido em UTF-8.",
+  TOO_MANY_ROWS: "Importe no máximo 1.000 questões por vez.",
+  NO_VALID_ROWS: "Nenhuma questão com alternativas e resposta correta foi encontrada.",
+  TOO_LARGE: "O arquivo deve ter no máximo 2 MB.",
+} as const;
 
 type Options = {
   analytics?: AnalyticsService;
@@ -143,6 +154,65 @@ export const createQuizRoutes =
           message: "Não foi possível concluir esta criação.",
         });
       return reply.status(result.created ? 201 : 200).send(serializeQuestion(result.question));
+    });
+    app.post(
+      "/api/quiz-collections/:collectionId/questions/import/preview",
+      async (request, reply) => {
+        const session = await mutationSession(request, reply);
+        if (!session) return;
+        const { collectionId } = parseQuestionParams(request.params);
+        if (!collectionId.success) return sendValidationError(reply);
+        try {
+          const part = await request.file({
+            limits: { files: 1, fileSize: QUIZ_IMPORT_MAX_BYTES },
+          });
+          if (!part) return sendValidationError(reply);
+          return parseQuizImport(part.filename, await part.toBuffer());
+        } catch (error) {
+          const tooLarge =
+            error instanceof QuizImportError
+              ? error.code === "TOO_LARGE"
+              : typeof error === "object" &&
+                error !== null &&
+                "code" in error &&
+                error.code === "FST_REQ_FILE_TOO_LARGE";
+          if (tooLarge)
+            return reply.status(413).send({
+              code: "QUIZ_IMPORT_TOO_LARGE",
+              message: importErrorMessages.TOO_LARGE,
+            });
+          if (error instanceof QuizImportError)
+            return reply.status(422).send({
+              code: `QUIZ_IMPORT_${error.code}`,
+              message: importErrorMessages[error.code],
+            });
+          throw error;
+        }
+      },
+    );
+    app.post("/api/quiz-collections/:collectionId/questions/import", async (request, reply) => {
+      const session = await mutationSession(request, reply);
+      if (!session) return;
+      const { collectionId } = parseQuestionParams(request.params);
+      const input = importQuizQuestionsSchema.safeParse(request.body);
+      if (!collectionId.success || !input.success) return sendValidationError(reply);
+      const result = await importQuizQuestions(
+        database,
+        session.user.id,
+        collectionId.data,
+        input.data,
+      );
+      if (result.kind === "not-found")
+        return reply
+          .status(404)
+          .send({ code: "COLLECTION_NOT_FOUND", message: "Esta coleção não está disponível." });
+      if (result.kind === "limit") return reply.status(403).send(contentLimitError.quizQuestions);
+      if (result.kind === "conflict")
+        return reply.status(409).send({
+          code: "QUIZ_IMPORT_CONFLICT",
+          message: "Não foi possível concluir esta importação.",
+        });
+      return reply.status(201).send({ imported: result.imported });
     });
     app.patch(
       "/api/quiz-collections/:collectionId/questions/:questionId",

@@ -1,3 +1,4 @@
+import { BotIcon } from "@/components/icons.tsx";
 import { DatabaseIcon } from "@/components/icons.tsx";
 import { GraduationCapIcon } from "@/components/icons.tsx";
 import { ShieldCheckIcon } from "@/components/icons.tsx";
@@ -29,6 +30,7 @@ const preloadSections = () =>
     import("./study-section-page.tsx"),
     import("./appearance-section-page.tsx"),
     import("./usage-section-page.tsx"),
+    import("./agents-section-page.tsx"),
     import("./data-section-page.tsx"),
   ]);
 
@@ -38,6 +40,7 @@ const sections = [
   { Icon: PaletteIcon, label: "Aparência", path: "/settings/appearance" },
   { Icon: HardDriveIcon, label: "Uso e materiais", path: "/settings/usage" },
   { Icon: GraduationCapIcon, label: "Estudo", path: "/settings/study" },
+  { Icon: BotIcon, label: "Agentes de IA", path: "/settings/agents" },
   { Icon: DatabaseIcon, label: "Dados e privacidade", path: "/settings/data" },
 ] as const;
 

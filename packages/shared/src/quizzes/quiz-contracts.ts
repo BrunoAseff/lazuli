@@ -97,6 +97,59 @@ export const updateQuizQuestionSchema = z
     (value, context) => value.options && validateOptions({ options: value.options }, context),
   );
 
+export const QUIZ_IMPORT_MAX_BYTES = 2 * 1024 * 1024;
+export const QUIZ_IMPORT_MAX_ROWS = 1_000;
+export const QUIZ_IMPORT_TEXT_MAX_LENGTH = 10_000;
+export const QUIZ_OPTION_MAX_LENGTH = 1_000;
+export const QUIZ_MIN_OPTIONS = 2;
+export const QUIZ_MAX_OPTIONS = 6;
+
+/** A question as plain text: its alternatives in order and which one is right. */
+export const quizImportRowSchema = z
+  .object({
+    question: z.string().trim().min(1).max(QUIZ_IMPORT_TEXT_MAX_LENGTH),
+    options: z
+      .array(z.string().trim().min(1).max(QUIZ_OPTION_MAX_LENGTH))
+      .min(QUIZ_MIN_OPTIONS)
+      .max(QUIZ_MAX_OPTIONS),
+    correctIndex: z.number().int().nonnegative(),
+  })
+  .superRefine((row, context) => {
+    if (row.correctIndex >= row.options.length)
+      context.addIssue({
+        code: "custom",
+        path: ["correctIndex"],
+        message: "Escolha a alternativa correta.",
+      });
+    const normalized = row.options.map((text) => text.trim().toLocaleLowerCase("pt-BR"));
+    if (new Set(normalized).size !== normalized.length)
+      context.addIssue({
+        code: "custom",
+        path: ["options"],
+        message: "As alternativas devem ser diferentes.",
+      });
+  });
+
+export const quizImportPreviewSchema = z.object({
+  format: z.enum(["csv", "tsv", "txt", "json"]),
+  rows: z.array(quizImportRowSchema).max(QUIZ_IMPORT_MAX_ROWS),
+  skippedRows: z.number().int().nonnegative(),
+});
+
+export const importQuizQuestionsSchema = z
+  .object({
+    questions: z
+      .array(quizImportRowSchema.safeExtend({ id: quizQuestionIdSchema }))
+      .min(1)
+      .max(QUIZ_IMPORT_MAX_ROWS)
+      .refine((questions) => new Set(questions.map(({ id }) => id)).size === questions.length),
+  })
+  .strict();
+
+export const importQuizQuestionsResponseSchema = z.object({
+  imported: z.number().int().positive(),
+});
+
 export const quizQuestionListQuerySchema = z
   .object({
     query: z.string().trim().max(200).default(""),
@@ -237,4 +290,8 @@ export type QuizQuestionListResponse = z.infer<typeof quizQuestionListResponseSc
 export type CreateQuizAttemptInput = z.infer<typeof createQuizAttemptSchema>;
 export type AnswerQuizAttemptItemInput = z.infer<typeof answerQuizAttemptItemSchema>;
 export type QuizAttempt = z.infer<typeof quizAttemptSchema>;
+export type QuizImportRow = z.infer<typeof quizImportRowSchema>;
+export type QuizImportPreview = z.infer<typeof quizImportPreviewSchema>;
+export type ImportQuizQuestionsInput = z.infer<typeof importQuizQuestionsSchema>;
+export type ImportQuizQuestionsResponse = z.infer<typeof importQuizQuestionsResponseSchema>;
 export type QuizAttemptAvailability = z.infer<typeof quizAttemptAvailabilitySchema>;

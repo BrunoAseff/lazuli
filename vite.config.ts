@@ -18,6 +18,9 @@ export default defineConfig({
   },
   lint: { options: { typeAware: true, typeCheck: true } },
   test: {
+    // Node 25+ ships its own global localStorage, undefined without --localstorage-file, and it
+    // shadows jsdom's in browser-environment tests. Workers use jsdom's, as browsers do.
+    execArgv: ["--no-experimental-webstorage"],
     exclude: ["**/dist/**", "**/node_modules/**"],
     include: [
       "apps/**/src/**/*.{test,spec}.?(c|m)[jt]s?(x)",

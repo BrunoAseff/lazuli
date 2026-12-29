@@ -432,3 +432,38 @@
   background: var(--primary);
   transform: rotate(45deg);
 }
+
+/* Copy buttons: the copy glyph steps back and a check draws in, as a checkbox's does. */
+.copy-glyph {
+  display: grid;
+}
+.copy-glyph > svg {
+  grid-area: 1 / 1;
+}
+.copy-glyph-copy {
+  transition:
+    opacity 140ms var(--ease-out),
+    scale 140ms var(--ease-out);
+}
+.copy-glyph-check {
+  color: var(--success);
+  opacity: 0;
+  clip-path: inset(0 100% 0 0);
+  transition:
+    clip-path var(--spring-snap-duration) var(--spring-snap),
+    opacity 100ms var(--ease-out);
+}
+.copy-glyph[data-copied] > .copy-glyph-copy {
+  opacity: 0;
+  scale: 0.6;
+}
+.copy-glyph[data-copied] > .copy-glyph-check {
+  opacity: 1;
+  clip-path: inset(0 0 0 0);
+  transition-delay: 60ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .copy-glyph > svg {
+    transition: none;
+  }
+}

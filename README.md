@@ -28,6 +28,7 @@ Importe seus materiais, gere flashcards e quizzes com IA e revise cada assunto n
   - [Fontes e rastreabilidade](#fontes-e-rastreabilidade)
   - [Sua pedra: progresso e meta diária](#sua-pedra-progresso-e-meta-diária)
   - [Estatísticas](#estatísticas)
+  - [Agentes de IA (MCP)](#agentes-de-ia-mcp)
   - [Conta, planos e privacidade](#conta-planos-e-privacidade)
   - [Temas e telas pequenas](#temas-e-telas-pequenas)
 - [Arquitetura](#arquitetura)
@@ -127,6 +128,9 @@ coleções abertos por último.
 - Tentativas com navegação entre questões. A correção aparece ao concluir, com o resultado por
   questão e o acesso à fonte de cada uma.
 - Tentativas abandonadas podem ser retomadas ou descartadas.
+- Importação de questões por arquivo, com revisão antes de salvar: CSV ou TSV (pergunta, 2 a 6
+  alternativas e a correta por letra, número ou texto), TXT no formato Aiken (alternativas `A)` a
+  `F)` e uma linha `Resposta: B`, ou a correta marcada com `*`) e JSON. Até 1.000 questões por vez.
 
 ![Quiz em andamento](docs/screenshots/quiz.webp)
 
@@ -161,6 +165,27 @@ coleções abertos por último.
   quizzes, os acertos ao longo do tempo, as questões com mais erros e o histórico de tentativas.
 
 ![Estatísticas de estudo dos últimos 30 dias](docs/screenshots/statistics.webp)
+
+### Agentes de IA (MCP)
+
+- A API expõe um servidor [MCP](https://modelcontextprotocol.io) em `/mcp` (Streamable HTTP, sem
+  estado), para assistentes como Claude, Cursor e VS Code criarem, editarem e excluírem projetos,
+  coleções, flashcards e questões, e lerem ou ajustarem a meta diária.
+- **Conectar por OAuth** (Claude, ChatGPT e outros apps com suporte): adicione `https://<api>/mcp` como
+  conector personalizado. O app se registra sozinho (RFC 7591), abre a tela de autorização do
+  Lazúli, onde a pessoa escolhe as permissões, e recebe tokens de 1 hora renovados por refresh token
+  rotativo. Descoberta por `/.well-known/oauth-protected-resource` e
+  `/.well-known/oauth-authorization-server`; PKCE S256 obrigatório.
+- **Chaves de acesso** para clientes sem OAuth (`Authorization: Bearer lzl_mcp_...`), criadas em
+  Configurações > Agentes de IA, com validade opcional.
+- Cada conexão (app ou chave) tem permissões granulares por área (projetos, flashcards, quizzes,
+  meta e progresso) e ação (ver, editar, excluir), e pode ser editada ou revogada a qualquer momento;
+  as mudanças valem na próxima chamada.
+- Exemplo com o Claude Code e uma chave:
+
+  ```bash
+  claude mcp add --transport http lazuli https://<api>/mcp --header "Authorization: Bearer lzl_mcp_..."
+  ```
 
 ### Conta, planos e privacidade
 
